@@ -1,5 +1,6 @@
+import { activeScene, guardian, guardianGoals, isStory } from './story.js';
 import { climate, isV3 } from './expansion.js';
-import { modules, onGrid } from './workshop.js';
+import { constructionChapter, modules, onGrid } from './workshop.js';
 import { pilot, updatePassenger, vehicles } from './vehicles.js';
 import type { Momentum } from './vehicles.js';
 import RAPIER from '@dimforge/rapier3d-compat';
@@ -64,7 +65,7 @@ export class Physics {
       .setTranslation(...p).setRotation({x:0,y:Math.sin(yaw/2),z:0,w:Math.cos(yaw/2)}).setCollisionGroups(surfaceGroup));
   }
   syncProgress(progress:Progress) {
-    if(this.loaded===18){
+    if(constructionChapter(this.loaded)){
       const pieces=progress.workshop?.pieces??[];
       const key=pieces.map(({kind,col,row,turn})=>kind+col+row+turn).join('/');
       if(key!==this.moduleKey){
@@ -136,7 +137,11 @@ export class Physics {
     const dt=fixedStep;
     const chapter=locationChapter(progress);
     const region=regions[chapters[chapter].region];
-    const low=(chapter===5||chapter===17)&&progress.activated.includes('gravity');
+    if(isStory(chapter)&&activeScene(progress.story,chapter,this.time)){
+      p.speed=0;p.motion='idle';record.vertical=0;
+      this.sync(p,record);return;
+    }
+    const low=(chapter===5||chapter===17||chapter===26)&&progress.activated.includes('gravity');
     const magnitude=Math.hypot(input.x,input.z);
     const limit=Math.max(1,magnitude);
     const speed=(p.vehicle?(input.sprint?10.1:7.6):(input.sprint?6.6:4.2))*(p.battery<20?.75:1)*(p.cargo?.8:1);
@@ -176,9 +181,11 @@ export class Physics {
     p.actionTime=Math.max(0,p.actionTime-dt);
     p.motion=p.vehicle?'drive':!p.grounded?(record.vertical>=0?'jump':'fall'):p.speed>.22?(input.sprint?'sprint':'walk'):'idle';
     const water=region.hazard;
-    const wet=water&&p.y<.33&&Math.abs(p.x-water.x)<water.rx&&Math.abs(p.z-water.z)<water.rz;
+    const wet=water&&!(chapter===24&&progress.activated.includes('story-sluice'))&&p.y<.33&&Math.abs(p.x-water.x)<water.rx&&Math.abs(p.z-water.z)<water.rz;
     const [gx,,gz]=surveyorPosition(this.time);
-    const nearGuardian=(chapter===4||chapter===16&&!progress.activated.includes('signal-panel')||chapter===10&&!progress.activated.includes('rescue-dock'))&&Math.hypot(p.x-gx,p.z-gz)<1.35&&p.y<1.15;
+    const machine=guardian(chapter,this.time,progress.activated.includes(guardianGoals[chapter]));
+    const inSweep=machine?.active&&Math.hypot(p.x-machine.p[0],p.z-machine.p[2])<1.28&&Math.abs(p.y-machine.p[1])<.95;
+    const nearGuardian=inSweep||(chapter===4||chapter===16&&!progress.activated.includes('signal-panel')||(chapter===10||chapter===23)&&!progress.activated.includes('rescue-dock'))&&Math.hypot(p.x-gx,p.z-gz)<1.35&&p.y<1.15;
     record.exposed=wet||nearGuardian?record.exposed+dt:Math.max(0,record.exposed-dt*2);
     if(record.exposed>.22) p.battery=Math.max(0,p.battery-dt*(wet?52:72)/(1+progress.upgrades*.3));
     if(p.battery===0||p.y< -4){
@@ -202,6 +209,8 @@ export function checkpointPlayer(progress:Progress):Player {
   if(safe){player.x=safe.p[0];player.z=safe.p[2]+.9;}
   if(!progress.ending&&chapter===11&&progress.step>=2){player.x=5.8;player.z=-5.7;}
   if(!progress.ending&&chapter===18&&progress.step>=2){player.x=-11.4;player.z=-4.3;}
+  if(!progress.ending&&chapter===25&&progress.step>=2){player.x=9.2;player.z=4.5;}
+  if(!progress.ending&&chapter===24&&progress.step>=2){player.x=5.8;player.z=-5.7;}
   if(!progress.ending&&chapter===12&&progress.step>=2){player.x=9.2;player.z=4.5;}
   return player;
 }

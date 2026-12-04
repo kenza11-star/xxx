@@ -24,6 +24,7 @@
       <div class="menu-items">
         <button class="primary menu-button" id="play" data-action="play" disabled><span class="button-symbol play-symbol" aria-hidden="true"></span>Play</button>
         <button class="menu-button continue-button" id="continue" data-action="continue" disabled>Continue</button>
+          <button data-panel="story" class="menu-button"><span>Chapters and saves</span></button>
         <div class="menu-secondary">
           <button class="menu-button" data-panel="multiplayer">Multiplayer</button>
           <button class="menu-button" data-panel="settings">Settings</button>
@@ -39,7 +40,7 @@
       <div class="mission">
         <div class="mission-meta"><div class="eyebrow" id="chapter"></div><span id="mission-step"></span></div>
         <strong id="mission-title"></strong>
-        <p id="objective"></p>
+        <p id="objective"></p><small id="hazard-status" role="status" hidden></small>
       </div>
       <div class="hud-tools">
         <div class="squad" id="squad" hidden></div>
@@ -66,6 +67,10 @@
     </div>
   </section>
 
+  <section id="cinematic" aria-label="Cinematic" hidden>
+    <div id="film-caption" aria-live="polite"><strong id="film-speaker"></strong><span id="film-line"></span></div>
+    <div class="film-controls"><button id="film-pause" data-action="film-pause">Pause film</button><button data-action="film-skip">Skip film</button></div>
+  </section>
   <div id="photo-bar" hidden><button data-action="photo-save" id="photo-save">Save photo</button><button data-action="photo-exit">Exit photo mode</button></div>
   <div id="overlay" hidden>
     <section class="panel" id="panel" role="dialog" aria-modal="true" aria-labelledby="panel-title">

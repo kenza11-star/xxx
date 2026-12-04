@@ -70,4 +70,6 @@ export const expansionTerrain:Record<number,Solid[]>={
   17:[block(12.6,.45,-8.8,3,.9,2.1),block(15.7,.67,-8.8,1.8,1.34,2.07)],
   19:[block(-6,.24,-2.7,2.2,.48,1.23),block(-6,.45,-3.75,2.2,.9,.88)],
 };
-export const labChapter=(chapter:number)=>chapter===12||chapter===16;
+expansionTerrain[24]=expansionTerrain[14];
+expansionTerrain[25]=expansionTerrain[16];
+export const labChapter=(chapter:number)=>chapter===12||chapter===16||chapter===25;

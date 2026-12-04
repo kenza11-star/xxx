@@ -1,7 +1,7 @@
 import type { Point, RegionId, Station, Verb } from './campaign.js';
 
 export const v3Start=13,v3End=19;
-export const isV3=(chapter:number)=>chapter>=v3Start;
+export const isV3=(chapter:number)=>chapter>=v3Start&&chapter<=v3End;
 export const v3Route=[13,14,15,16,17,18,19] as const;
 export const newMissions=[
   {title:'Mechanical Rush',region:'workshop',steps:['pip','core','belt-switch','belt-service'],hints:['Speak to PIP beside the service lane.','Use Magnet on the iron core.','Climb the service stairs and activate the conveyor switch.','Cross the moving belt and open the service hatch.']},

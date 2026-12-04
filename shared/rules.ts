@@ -1,3 +1,5 @@
+import { activeScene, canWaystations, conversation, guardian, isStory, newStory, readStory, sceneControl, optionalStations, storyEnd, storyStart } from './story.js';
+import type { Outcome, StorySave } from './story.js';
 import { climate, courseVehicle, isV3, rideObjectives, v3End, v3Start, vehicleDocks, weatherCache } from './expansion.js';
 import type { VehicleKind } from './expansion.js';
 import { baseStations, newMatch, newWorkshop, readWorkshop, workshopAction } from './workshop.js';
@@ -17,6 +19,7 @@ export interface Progress {
   visit:number|null;
   assistSince?:number;
   workshop?:WorkshopSave;
+  story?:StorySave;
   records:Partial<Record<string,number>>;
 }
 export interface Player {
@@ -30,7 +33,7 @@ export interface Player {
 export interface Drive { x:number; z:number; jump:boolean; sprint:boolean }
 export interface Action { id:string; kind:string; choice?:string }
 export const neutral: Drive = {x:0,z:0,jump:false,sprint:false};
-export function newProgress(version:1|2|3=3):Progress { return {chapter:version===1?0:version===2?v2Start:v3Start,...(version===3?{workshop:newWorkshop()}:{}),step:0,collected:[],activated:[],scrap:0,upgrades:0,ending:'',visit:null,records:{}}; }
+export function newProgress(version:1|2|3|4=4):Progress { return {chapter:version===1?0:version===2?v2Start:version===3?v3Start:storyStart,...(version>=3?{workshop:newWorkshop()}:{}),...(version===4?{story:newStory()}:{}),step:0,collected:[],activated:[],scrap:0,upgrades:0,ending:'',visit:null,records:{}}; }
 export function newPlayer(x=0):Player {
   return {x,y:0,z:spawn[2],yaw:Math.PI,speed:0,battery:100,grounded:true,motion:'idle',expression:0,color:0,action:'',actionTime:0,vehicle:false,online:true,cargo:false,race:null};
 }
@@ -48,14 +51,32 @@ export function loadProgress(value:unknown):Progress {
       if(typeof time==='number'&&Number.isFinite(time)&&time>0) records[key]=time;
     }
   }
-  const ending=(chapter===7||chapter===v2End||chapter===v3End)&&(input.ending==='connect'||input.ending==='free')?input.ending:'';
+  const ending=(chapter===7||chapter===v2End||chapter===v3End||chapter===storyEnd)&&(input.ending==='connect'||input.ending==='free')?input.ending:'';
   const visit=ending&&Number.isInteger(input.visit)&&travelChapters(chapter).includes(input.visit!)?input.visit!:null;
   return {chapter,step:number(input.step,0,chapters[chapter].steps.length-1),collected:list(input.collected),
     activated:list(input.activated),scrap:number(input.scrap,0,999),upgrades:number(input.upgrades,0,3),
-    ending,visit,records,...(isV3(chapter)?{workshop:readWorkshop(input.workshop)}:{})};
+    ending,visit,records,...(isV3(chapter)||isStory(chapter)?{workshop:readWorkshop(input.workshop)}:{}),...(isStory(chapter)?{story:readStory(input.story)}:{})};
+}
+export function restartStory(source:Progress,chapter?:number):Progress|null {
+  if(!source.story)return null;
+  if(chapter===undefined&&!source.ending||chapter!==undefined&&(!isStory(chapter)||!source.story.completed.includes(chapter)))return null;
+  const p=newProgress(4);
+  p.story!.completed=[...source.story.completed];
+  p.story!.outcomes=[...source.story.outcomes];
+  if(source.story.best)p.story!.best={...source.story.best};
+  p.story!.loop=source.story.loop+(chapter===undefined?1:0);
+  p.records={...source.records};
+  p.upgrades=source.upgrades;
+  if(source.workshop&&p.workshop){
+    p.workshop.gear=[...source.workshop.gear];
+    p.workshop.finish=source.workshop.finish;
+    p.workshop.paint=source.workshop.paint;
+  }
+  if(chapter!==undefined)p.chapter=chapter;
+  return p;
 }
 export const surveyChapters=[7,1,2,3,6,5] as const;
-export function travelChapters(chapter:number):readonly number[]{return isV3(chapter)?[19,15,18,14,16,17]:isV2(chapter)?[8,1,9,11,12,5]:surveyChapters;}
+export function travelChapters(chapter:number):readonly number[]{return isStory(chapter)?[29,21,28,24,25,26]:isV3(chapter)?[19,15,18,14,16,17]:isV2(chapter)?[8,1,9,11,12,5]:surveyChapters;}
 export function locationChapter(p:Progress){return p.ending&&p.visit!==null?p.visit:p.chapter;}
 export function batteryCapacity(p:Progress){return 100+10*p.upgrades+(p.workshop?.gear.includes('energy')?25:0);}
 export function goal(p:Progress):string { return chapters[p.chapter].steps[p.step]; }
@@ -63,6 +84,7 @@ export function distance(a:Player,[x,y,z]:Point):number { return Math.hypot(a.x-
 export function liveStations(p:Progress,time=0) {
   const chapter=locationChapter(p);
   const sites=stationsFor(chapter);
+  if(isStory(chapter))return [...sites.filter(site=>optionalStations(p.story??newStory(),site.id)&&(site.id!=='story-service-charge'||p.activated.includes('story-service'))),...baseStations(p,chapter)];
   if(!isV3(chapter))return sites;
   const active=climate(chapter,time,chapters[chapter].region).event;
   return [...sites,...baseStations(p,chapter),...(active?[weatherCache(chapter)]:[])];
@@ -76,6 +98,8 @@ export function stationPosition(p:Progress,id:string,time=0,players:Iterable<Pla
     const parked=p.workshop?.parking[id];
     if(parked)return parked;
   }
+  if(id==='story-fin'&&!p.activated.includes('rescue-dock'))return site.p;
+  if(id==='story-service-charge'&&!p.activated.includes('story-service'))return;
   if(site.routine)return npcLocation(site,time,chapters[locationChapter(p)].region,p.activated.includes('blackout-assist'),p.assistSince);
   if(id==='rescue-cell'){
     const carrier=[...players].find(unit=>unit.online&&unit.cargo);
@@ -86,7 +110,7 @@ export function stationPosition(p:Progress,id:string,time=0,players:Iterable<Pla
 export function nearby(p:Progress,player:Player,time=0,players:Iterable<Player>=[]) {
   return liveStations(p,time)
     .filter(site=>!player.vehicle||site.verb==='race'||rideObjectives.includes(site.id))
-    .filter(site=>!p.collected.includes(site.id)&& !(['magnet','push','deliver'].includes(site.verb)&&p.activated.includes(site.id))&&!(site.verb==='carry'&&(player.cargo||p.activated.includes(site.id))))
+    .filter(site=>!p.collected.includes(site.id)&&(!conversation(site.id)||!p.activated.includes(site.id))&& !(['magnet','push','deliver'].includes(site.verb)&&p.activated.includes(site.id))&&!(site.verb==='carry'&&(player.cargo||p.activated.includes(site.id))))
     .map(site=>({site,dist:distance(player,stationPosition(p,site.id,time,players)??site.p)}))
     .filter(item=>item.dist<(item.site.verb==='magnet'&&p.workshop?.gear.includes('magnet')?3.4:2.05))
     .sort((a,b)=>a.dist-b.dist)[0]?.site;
@@ -100,6 +124,10 @@ export function act(p:Progress,player:Player,all:Iterable<Player>,message:Action
   const {id,kind,choice}=message;
   const units=[...all];
   const chapter=locationChapter(p);
+  if(p.story&&isStory(chapter)){
+    if(kind==='scene')return sceneControl(p.story,chapter,player,units,message,time);
+    if(activeScene(p.story,chapter,time))return 'The film is playing.';
+  }
   const workshop=workshopAction(p,player,units,message,chapter);
   if(workshop!==undefined)return workshop;
   if(kind==='kick'){
@@ -136,8 +164,8 @@ export function act(p:Progress,player:Player,all:Iterable<Player>,message:Action
     return 'Back on foot.';
   }
   const site=liveStations(p,time).find(item=>item.id===id);
-  if(id==='rescue-fin'&&!p.activated.includes('rescue-dock'))return 'FIN-06 needs power before it can talk.';
-  if(id==='lab-npc'&&!p.activated.includes('lab-fuse'))return 'Open the service gate first.';
+  if((id==='rescue-fin'||id==='story-fin')&&!p.activated.includes('rescue-dock'))return 'FIN-06 needs power before it can talk.';
+  if((id==='lab-npc'||id==='story-zero'||id==='story-terminal')&&!p.activated.includes('lab-fuse'))return 'Open the service gate first.';
   const position=stationPosition(p,id,time,all);
   if(!site || !position || distance(player,position)>(kind==='magnet'&&p.workshop?.gear.includes('magnet')?3.5:2.15) || kind!==site.verb) return 'Move closer and use the indicated action.';
   if(id==='v3-football'&&p.workshop&&kind==='use'){
@@ -150,6 +178,18 @@ export function act(p:Progress,player:Player,all:Iterable<Player>,message:Action
   if(id==='blackout-assist'&&p.activated.includes(id))return site.response!;
   const companions=[...all].filter(unit=>unit!==player&&unit.online);
   if(id==='blackout-assist')p.assistSince=time;
+  const story=p.story;
+  if(story&&isStory(chapter)){
+    if(id==='story-contact'){
+      if(!p.activated.includes('story-weight')&&!companions.some(unit=>distance(unit,[4,0,-2])<1.05))return 'Place the counterweight or ask a teammate to hold the right contact.';
+      if(guardian(chapter,time,false)?.active)return 'Wait for the carriage lamp to turn green.';
+    }
+    if(id==='story-bank'&&(!p.activated.includes('gravity')||guardian(chapter,time,false)?.active))return 'Enable low gravity and pulse the tuner while its lamp is green.';
+    if(id==='story-west'){
+      const assisted=story.choices['story-fin']==='stay'||p.activated.includes('story-service')||companions.some(unit=>distance(unit,[4,0,-3])<1.1);
+      if(guardian(chapter,time,false)?.active&&!assisted)return 'Wait for the green phase, or have a teammate hold the east relay.';
+    }
+  }
   const linked=companions.filter(unit=>unit.cargo);
   const helpingRepair=kind==='repair'&&companions.find(unit=>distance(unit,site.p)<2.3);
   const repairCost=helpingRepair?1:2;
@@ -228,15 +268,40 @@ export function act(p:Progress,player:Player,all:Iterable<Player>,message:Action
       p.workshop.bag[gain]=Math.min(99,p.workshop.bag[gain]+2);
     }
   }
+  if(story&&isStory(chapter)&&conversation(id)&&mandatory){
+    const option=conversation(id)!.options.find(([key])=>key===choice);
+    if(!option)return 'Choose what to say.';
+    if(id==='story-end'){
+      if(choice==='waystations'&&!canWaystations(story,p.collected))return 'Find the charter and earn both FIN’s and UNIT ZERO’s trust.';
+      const outcome=option[0] as Outcome;
+      story.outcome=outcome;
+      if(!story.outcomes.includes(outcome))story.outcomes.push(outcome);
+      if(!story.completed.includes(chapter))story.completed.push(chapter);
+      p.ending=outcome==='independent'?'free':'connect';
+      p.activated.push(id);
+      story.scene={chapter,start:time,outcome};
+      return option[2];
+    }
+    story.choices[id]=option[0];
+    if(id==='story-fin'&&story.choices['story-radio']==='answer')player.battery=batteryCapacity(p);
+    p.activated.push(id);p.step++;
+    player.action='talk';player.actionTime=1.1;
+    if(p.step===1)story.scene={chapter,start:time};
+    return option[2];
+  }
   if(kind==='choose') p.ending=choice as Progress['ending'];
   if(['magnet','pulse','plate','build','push','deliver'].includes(kind)||mandatory||id==='blackout-assist') {
     if(!p.activated.includes(id)) p.activated.push(id);
   }
   player.action=kind; player.actionTime=kind==='rest'?2.8:kind==='climb'?.55:1.1;
   if(mandatory&&kind!=='choose') {
-    if(p.step<chapters[p.chapter].steps.length-1) p.step++;
-    else if (p.chapter<(isV3(p.chapter)?v3End:isV2(p.chapter)?v2End:7)) {
-      if(isV2(p.chapter))p.scrap+=2;
+    if(p.step<chapters[p.chapter].steps.length-1) {
+      if(story&&isStory(chapter)&&p.step===0)story.scene={chapter,start:time};
+      p.step++;
+    }
+    else if (p.chapter<(isStory(p.chapter)?storyEnd:isV3(p.chapter)?v3End:isV2(p.chapter)?v2End:7)) {
+      if(isV2(p.chapter)||isV3(p.chapter)||isStory(p.chapter))p.scrap+=2;
+      if(story&&isStory(chapter)&&!story.completed.includes(chapter))story.completed.push(chapter);
       if(p.workshop){p.workshop.bag.alloy=Math.min(99,p.workshop.bag.alloy+2);p.workshop.bag.fiber=Math.min(99,p.workshop.bag.fiber+1);p.workshop.bag.circuit=Math.min(99,p.workshop.bag.circuit+1);}
       p.chapter++;p.step=0;
       relocate(all,p);
@@ -296,7 +361,7 @@ export function tickRace(progress:Progress,player:Player,dt:number,all:Iterable<
   return advanceRace(progress,player);
 }
 export function cooperativeDrive(progress:Progress,player:Player,all:Iterable<Player>,input:Drive):Drive {
-  if(progress.chapter!==10||!player.cargo)return input;
+  if(![10,23].includes(progress.chapter)||!player.cargo)return input;
   const partner=[...all].find(unit=>unit!==player&&unit.online&&unit.cargo);
   if(!partner)return input;
   const dx=partner.x-player.x,dz=partner.z-player.z;

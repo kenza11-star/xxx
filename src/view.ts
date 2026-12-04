@@ -1,5 +1,8 @@
+import { activeScene, filmActors, guardian, guardianGoals, isStory, optionalStations, sceneElapsed, storyStart } from '../shared/story.js';
+import { filmCamera } from './cinematics.js';
+import { BokehPass } from 'three/addons/postprocessing/BokehPass.js';
 import { climate, isV3, vehicleDocks } from '../shared/expansion.js';
-import { baseStations, modules, onGrid } from '../shared/workshop.js';
+import { baseStations, constructionChapter, modules, onGrid } from '../shared/workshop.js';
 import { rideModel } from './vehicles-view.js';
 import { expansionTerrain, floorBounds, labChapter, labGate, labWalls, regionSolids } from '../shared/layout.js';
 import * as T from 'three';
@@ -19,6 +22,7 @@ import { Robot } from './robot.js';
 const fullDpr=[.7,.92,1.24,1.55];
 export class View {
   scene=new T.Scene();
+  readonly audioForward=new T.Vector3();
   camera=new T.PerspectiveCamera(54,1,.065,70);
   renderer:T.WebGLRenderer;
   private key=new T.DirectionalLight(0xffdaa5,3.6);
@@ -27,6 +31,9 @@ export class View {
   private composer:EffectComposer|null=null;
   private bloom:UnrealBloomPass|null=null;
   private output:OutputPass|null=null;
+  private depth:BokehPass|null=null;
+  private filmPosition=new T.Vector3();
+  private filmTarget=new T.Vector3();
   private env:T.Texture|null=null;
   private piece:SetPiece|null=null;
   private stationRoot=new T.Group();
@@ -117,12 +124,15 @@ export class View {
     this.composer?.dispose();this.composer=null;
     this.bloom?.dispose();this.bloom=null;
     this.output?.dispose();this.output=null;
+    this.depth?.dispose();this.depth=null;
     if(quality===3) {
       this.composer=new EffectComposer(this.renderer);
       this.composer.addPass(new RenderPass(this.scene,this.camera));
       this.bloom=new UnrealBloomPass(new T.Vector2(innerWidth,innerHeight),.21,.28,1.25);
       this.output=new OutputPass();
-      this.composer.addPass(this.bloom);this.composer.addPass(this.output);
+      this.depth=new BokehPass(this.scene,this.camera,{focus:4,aperture:.0045,maxblur:.006});
+      this.depth.enabled=false;
+      this.composer.addPass(this.depth);this.composer.addPass(this.bloom);this.composer.addPass(this.output);
     }
     this.region=null;
     this.resize();
@@ -131,7 +141,7 @@ export class View {
     const regionId=chapters[chapter].region;
     if(this.region===regionId&&this.chapter===chapter) return;
     const region=regions[regionId];
-    if(this.region!==regionId||!this.piece||chapter!==this.activeSceneChapter&&(isV3(chapter)||isV3(this.activeSceneChapter)||labChapter(chapter)!==labChapter(this.activeSceneChapter))) {
+    if(this.region!==regionId||!this.piece||chapter!==this.activeSceneChapter&&(isStory(chapter)||isStory(this.activeSceneChapter)||isV3(chapter)||isV3(this.activeSceneChapter)||labChapter(chapter)!==labChapter(this.activeSceneChapter))) {
       if(this.piece) dropScenery(this.piece.stage);
       this.activeSceneChapter=chapter;
       this.labOpen=false;
@@ -180,7 +190,7 @@ export class View {
   }
   private updateModules(progress:Progress,time:number,title:boolean){
     const active=title?0:locationChapter(progress);
-    const state=active===18?progress.workshop:undefined;
+    const state=constructionChapter(active)?progress.workshop:undefined;
     const event=!title&&isV3(active)&&climate(active,time,chapters[active].region).event;
     const key=active+':'+JSON.stringify(state?.pieces??[])+':'+event;
     if(key===this.modulesKey)return;
@@ -220,15 +230,21 @@ export class View {
       return T.MathUtils.clamp(top-player.y,-.13,.13);
     });
   }
-  render(dt:number,time:number,progress:Progress,player:Player,others:Map<string,Player>,radius:number,rotation:number,pitch:number,title:boolean,frameLimit:number,trackedStation='') {
-    this.load(title?0:locationChapter(progress),title);
+  render(dt:number,time:number,progress:Progress,player:Player,others:Map<string,Player>,radius:number,rotation:number,pitch:number,title:boolean,frameLimit:number,trackedStation='',reducedMotion=false) {
+    const chapter=title?0:locationChapter(progress);
+    this.load(chapter,title);
+    const film=!title?activeScene(progress.story,chapter,time):undefined;
+    const lead=film?(film.outcome?'story-end':filmActors[film.chapter-storyStart]):'';
+    const beat=film?sceneElapsed(film,time):0;
+    const activeMachine=guardian(chapter,time,progress.activated.includes(guardianGoals[chapter]));
+    const filmActor=lead?this.stations.get(lead)?.site:undefined;
     const built=this.region==='underground'&&progress.activated.includes('base');
     const open=progress.activated.includes('lab-fuse');
     if(this.region&&(built!==this.shelterBuilt||open!==this.labOpen)){
       this.labOpen=open;this.refreshObstacles(this.region,built);
     }
     this.updateModules(progress,time,title);
-    if(!title&&isV3(progress.chapter)&&this.region){
+    if(!title&&(isV3(progress.chapter)||isStory(progress.chapter))&&this.region){
       const sky=climate(locationChapter(progress),time,this.region);
       this.key.intensity=this.baseLuminosity*(this.region==='garden'?sky.daylight:.78+sky.daylight*.22);
       if(this.scene.fog instanceof T.FogExp2)this.scene.fog.density=this.region==='garden'?sky.weather==='mist'?.078:sky.weather==='rain'?.056:.039:.037;
@@ -236,9 +252,9 @@ export class View {
     const ball=locationChapter(progress)===18?progress.workshop?.football:undefined;
     this.football.visible=!title&&!!ball&&ball.remaining>0;
     if(ball){this.football.position.set(ball.x,.24,ball.z);this.football.rotation.z-=dt*ball.vx;}
-    const hero=title?this.menuPlayer:player;
+    const hero=title?this.menuPlayer:film?{...player,expression:beat<3?4:1,action:beat>3.5?'Thanks':'',actionTime:beat>3.5?1:0}:player;
     const units=[player,...others.values()];
-    const carriers=!title&&locationChapter(progress)===10?units.filter(unit=>unit.online&&unit.cargo):[];
+    const carriers=!title&&[10,23].includes(chapter)?units.filter(unit=>unit.online&&unit.cargo):[];
     this.sharedCell.visible=carriers.length===2;
     if(carriers.length===2) {
       const [a,b]=carriers;
@@ -247,7 +263,8 @@ export class View {
       this.sharedCell.rotation.y=Math.atan2(b.x-a.x,b.z-a.z);
     }
     if(title) this.menuPlayer.yaw=.20+Math.sin(time*.47)*.16;
-    const targetAim=hero.actionTime>0&&!title?stationPosition(progress,goal(progress),time,units):undefined;
+    const cue=filmActor?.p??(!title?stationPosition(progress,goal(progress),time,units):undefined);
+    const targetAim=cue&&(film||hero.actionTime>0||hero.grounded&&Math.hypot(cue[0]-hero.x,cue[2]-hero.z)<4.2)?cue:undefined;
     this.leader.update(hero,dt,false,title,targetAim?Math.atan2(targetAim[0]-hero.x,targetAim[2]-hero.z):undefined,this.groundOffsets(hero),carriers.length===2&&hero.cargo,hero.finish??progress.workshop?.finish,progress.workshop?.paint,progress.workshop?.gear.includes('scanner'));
     for(const [id,avatar] of this.others) if(!others.has(id)||title){
       this.others.delete(id);avatar.root.removeFromParent();
@@ -262,6 +279,10 @@ export class View {
       avatar.root.visible=p.online;
       avatar.update(p,dt,true,false,undefined,this.groundOffsets(p),carriers.length===2&&p.cargo,p.finish??progress.workshop?.finish,progress.workshop?.paint,progress.workshop?.gear.includes('scanner'));
     }
+    if(!title&&chapter===22&&!progress.activated.includes('story-contact')){
+      this.key.intensity*=.58+(Math.sin(time*1.3)*.025);
+      this.fill.intensity=.61;
+    }else this.fill.intensity=1.2;
     if(this.lastActive!==progress.activated||this.active.size!==progress.activated.length) {
       this.lastActive=progress.activated;
       this.active=new Set(progress.activated);
@@ -275,7 +296,7 @@ export class View {
         obj.position.z=T.MathUtils.lerp(obj.position.z,z,1-Math.exp(-dt*5));
         obj.position.y=y+(site.verb==='collect'?Math.sin(time*2.8+x)*.085+.09:0);
       }
-      obj.visible=(!(site.secret||site.verb==='talk')||!title)&&!(progress.collected.includes(site.id)&&!title)
+      obj.visible=(site.id!=='story-service-charge'||progress.activated.includes('story-service'))&&(!progress.story||optionalStations(progress.story,site.id))&&(!(site.secret||site.verb==='talk')||!title)&&!(progress.collected.includes(site.id)&&!title)
         && !(site.verb==='carry'&&!title&&(progress.activated.includes(site.id)||player.cargo||[...others.values()].some(p=>p.cargo)))
         && !(site.verb==='vehicle'&&!title&&units.some(unit=>unit.online&&unit.vehicle&&(unit.ride?unit.ride.id===site.id:!vehicleDocks[site.id])));
       this.parked.get(site.id)?.tint(progress.workshop?.paint??0);
@@ -284,28 +305,29 @@ export class View {
         const npc=this.npcs[npcIndex++];
         const viewer=units.reduce((closest,unit)=>Math.hypot(unit.x-x,unit.z-z)<Math.hypot(closest.x-x,closest.z-z)?unit:closest,player);
         const dx=viewer.x-x,dz=viewer.z-z,close=Math.hypot(dx,dz)<3.4;
-        const asleep=site.id==='rescue-fin'&&!progress.activated.includes('rescue-dock');
+        const asleep=(site.id==='rescue-fin'||site.id==='story-fin')&&!progress.activated.includes('rescue-dock');
+        const acting=lead===site.id;
         const dest=asleep?site.p:[x,y,z];
         const vx=dest[0]-obj.position.x,vz=dest[2]-obj.position.z;
         const speed=Math.min(2.3,Math.hypot(vx,vz)/Math.max(.015,dt));
         const assisted=site.id==='blackout-assist'&&progress.activated.includes('blackout-assist');
         const avatar={...newPlayer(),x:dest[0],y:dest[1],z:dest[2],color:assisted||site.id==='echo'?2:1,
           yaw:speed>.13?Math.atan2(vx,vz):close?Math.atan2(dx,dz):.18,
-          speed,motion:speed>.13?'walk':'idle',expression:asleep?6:close?1:0,
-          action:asleep?'rest':close&&viewer.action==='Wave'?'Wave':'',actionTime:asleep||close?1:0};
+          speed,motion:speed>.13?'walk':'idle',expression:asleep?6:acting?beat<3.4?2:1:close?1:0,
+          action:asleep?'rest':acting&&beat>2&&beat<4?'Wave':close&&viewer.action==='Wave'?'Wave':'',actionTime:asleep||close||acting?1:0};
         npc.update(avatar,dt,true,false,close?Math.atan2(dx,dz):undefined);
       }
     }
     const markerSite=trackedStation||goal(progress);
     const target=stationPosition(progress,markerSite,time,units);
-    this.stationPin.visible=!title&&(!progress.ending||Boolean(trackedStation))&&Boolean(target);
+    this.stationPin.visible=!title&&!film&&(!progress.ending||Boolean(trackedStation))&&Boolean(target);
     this.stationPin.material.color.setHex(trackedStation?0x99d5c1:0xffd39a);
     if(target) {
       this.stationPin.position.set(target[0],target[1]+1.95+Math.sin(time*3)*.11,target[2]);
       this.stationPin.rotation.y=time*1.1;
     }
     const race=player.race??units.find(unit=>unit.race?.mode==='relay')?.race;
-    this.raceRing.visible=!title&&Boolean(race);
+    this.raceRing.visible=!title&&!film&&Boolean(race);
     if(race){
       const gate=raceRoute(race.station)[race.gate];
       const challenge=challengeKinds[race.station];
@@ -337,6 +359,26 @@ export class View {
       if(nearest<distance) this.cameraRay.at(Math.max(.75,nearest-.31),this.desired);
       this.camera.fov=T.MathUtils.lerp(this.camera.fov,hero.motion==='sprint'?59:55,Math.min(1,dt*3));
     }
+    if(film&&filmActor){
+      const factor=filmCamera(film,time,filmActor.p,!reducedMotion,this.filmPosition,this.filmTarget);
+      this.cameraRay.origin.copy(this.filmTarget);
+      this.cameraRay.direction.subVectors(this.filmPosition,this.filmTarget).normalize();
+      let far=this.filmTarget.distanceTo(this.filmPosition);
+      for(const bounds of this.obstacles){
+        if(!bounds.containsPoint(this.filmTarget)&&this.cameraRay.intersectBox(bounds,this.cameraHit))
+          far=Math.min(far,Math.max(.8,this.cameraHit.distanceTo(this.filmTarget)-.28));
+      }
+      this.cameraRay.at(far,this.filmPosition);
+      this.desired.lerp(this.filmPosition,factor);
+      this.focus.lerp(this.filmTarget,factor);
+      this.camera.fov=T.MathUtils.lerp(this.camera.fov,46,factor);
+    }
+    if(this.depth){
+      this.depth.enabled=!!film;
+      this.depth.materialBokeh.uniforms.focus.value=this.camera.position.distanceTo(this.focus);
+    }
+    const signalSite=guardianGoals[chapter]?this.stations.get(guardianGoals[chapter]):undefined;
+    if(activeMachine&&signalSite)signalSite.obj.rotation.y=T.MathUtils.lerp(signalSite.obj.rotation.y,activeMachine.active?-.12:.12,Math.min(1,dt*5));
     this.camera.position.lerp(this.desired,1-Math.exp(-dt*(title?3.1:7.7)));
     this.camera.lookAt(this.focus);
     this.camera.updateProjectionMatrix();
@@ -355,7 +397,7 @@ export class View {
     this.ratioTime+=dt;
     if(this.ratioTime>3&&this.samples>24) {
       const ceiling=Math.min(devicePixelRatio,fullDpr[this.quality]);
-      const ratio=this.fps<(frameLimit===30?27:46)?Math.max(.53,this.currentDpr-.11):this.fps>(frameLimit===30?29:55)?Math.min(ceiling,this.currentDpr+.055):this.currentDpr;
+      const ratio=this.fps<(frameLimit===30?27:46)?Math.max(this.quality===0?.44:.53,this.currentDpr-.11):this.fps>(frameLimit===30?29:55)?Math.min(ceiling,this.currentDpr+.055):this.currentDpr;
       if(ratio!==this.currentDpr) {
         this.currentDpr=ratio;this.renderer.setPixelRatio(ratio);this.composer?.setPixelRatio(ratio);
       }

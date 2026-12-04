@@ -7,8 +7,8 @@ import { updatePassenger } from "../shared/vehicles.js";
 import type { Drive } from "../shared/rules.js";
 import { act, batteryCapacity, goal, loadProgress, nearby, newPlayer, newProgress } from '../shared/rules.js';
 
-test('new games use the seven V3 missions and preserve V1 and V2 save indices',()=>{
-  const next=newProgress();
+test('V3 games use the seven original missions and preserve V1 and V2 save indices',()=>{
+  const next=newProgress(3);
   assert.deepEqual(campaignChapters(next.chapter).map(chapter=>chapters[chapter].title),[
     'Mechanical Rush','Garden Expedition','Lost Cargo','Signal Below','Digital Distortion','Home Builders','Sky Journey',
   ]);
@@ -96,7 +96,7 @@ test('football times out with a score and can be restarted',()=>{
 });
 
 test('V3 objectives gate conveyor, pond, cargo, lab, construction and flight in order',()=>{
-  const p=newProgress(),player=newPlayer();
+  const p=newProgress(3),player=newPlayer();
   const current=(choice?:string)=>{
     const target=goal(p);
     const site=stationsFor(p.chapter).find(item=>item.id===target)!;

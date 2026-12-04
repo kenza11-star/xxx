@@ -15,3 +15,5 @@
 Texture maps were resized to 512 × 512 and stored as WebP. The packed metal map is lossless 256 × 256. Its red, green, and blue channels hold ambient occlusion, roughness, and metalness. Scene models, signs, particles, sound synthesis and title artwork were created for this repository.
 
 V3 cave walls, conveyor steps, vehicle meshes, lab trim, football markings and modular base pieces were modeled in this repository. They reuse the credited materials above. Environmental and vehicle textures are included in the local build.
+
+V4 adds two original 24-second Vorbis loops, *Workshop* and *Lamplight*, under CC0. The melodies and synthesis are in `scripts/generate-soundtrack.py`. Guardian effects, footsteps, machinery, vehicle tones and weather sounds are synthesized in the game. Guardian models and camera paths were created for this repository.

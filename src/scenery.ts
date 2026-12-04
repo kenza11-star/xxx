@@ -1,3 +1,4 @@
+import { guardian as storyGuardian, guardianGoals, isStory } from '../shared/story.js';
 import { climate, isV3, pond } from '../shared/expansion.js';
 import { grid, modules, onGrid } from '../shared/workshop.js';
 import type { Placement } from '../shared/workshop.js';
@@ -10,11 +11,12 @@ import { surveyorPosition } from '../shared/physics.js';
 
 const box=new T.BoxGeometry();
 const round=new RoundedBoxGeometry(1,1,1,2,.09);
+const lowRound=new RoundedBoxGeometry(1,1,1,1,.07);
 const bolt=new T.CylinderGeometry(.5,.5,1,6);
 const cylinder=new T.CylinderGeometry(.5,.5,1,20);
 const sphere=new T.SphereGeometry(.5,16,10);
 const ring=new T.TorusGeometry(.5,.045,7,24);
-const reusable=new Set<T.BufferGeometry>([box,round,bolt,cylinder,sphere,ring]);
+const reusable=new Set<T.BufferGeometry>([box,round,lowRound,bolt,cylinder,sphere,ring]);
 const mat=(color:number,metalness=.15,roughness=.66)=>new T.MeshStandardMaterial({color,metalness,roughness});
 const ink=mat(0x22292a,.35);
 const iron=mat(0x535b58,.58);
@@ -189,6 +191,31 @@ function bakeFloorLight(id:RegionId) {
   return baked;
 }
 export interface SetPiece {stage:T.Group; animate:(time:number,active:ReadonlySet<string>)=>void}
+function packSceneProps(stage:T.Group,quality:number) {
+  const batches=new Map<string,T.Mesh<T.BufferGeometry,T.Material>[]>();
+  for(const node of stage.children){
+    if(!(node instanceof T.Mesh)||node instanceof T.InstancedMesh||node.children.length||node.userData.animated||Array.isArray(node.material)||node.material.transparent)continue;
+    if(node.geometry!==box&&node.geometry!==round&&node.geometry!==sphere)continue;
+    const [x,,z]=node.position;
+    const key=[node.geometry.id,node.material.id,Math.floor(x/9),Math.floor(z/9),node.castShadow,node.receiveShadow].join('/');
+    const batch=batches.get(key);
+    if(batch)batch.push(node);else batches.set(key,[node]);
+  }
+  for(const parts of batches.values()){
+    const [first]=parts;
+    const geo=first.geometry===round&&quality===0?lowRound:first.geometry;
+    if(parts.length<3){for(const part of parts)part.geometry=geo;continue;}
+    const instances=new T.InstancedMesh(geo,first.material,parts.length);
+    instances.castShadow=first.castShadow;instances.receiveShadow=first.receiveShadow;
+    parts.forEach((part,index)=>{
+      part.updateMatrix();
+      instances.setMatrixAt(index,part.matrix);
+      part.removeFromParent();
+    });
+    instances.computeBoundingSphere();
+    stage.add(instances);
+  }
+}
 export function makeScenery(id:RegionId,quality:number,chapter:number):SetPiece {
   const region=regions[id];
   const stage=new T.Group();
@@ -196,7 +223,7 @@ export function makeScenery(id:RegionId,quality:number,chapter:number):SetPiece 
   const textureKey={workshop:'concrete',bedroom:'wood',kitchen:'metal',garden:'soil',underground:'concrete',digital:'metal'}[id];
   const ground=new T.MeshStandardMaterial({
     color:region.ground,roughness:.94,lightMap:bakeFloorLight(id),lightMapIntensity:.42,aoMapIntensity:quality===0?.6:.86,metalness:id==='digital'?.47:.06,
-    ...surface(textureKey),normalScale:new T.Vector2(.72,.72),
+    ...surface(textureKey),...(quality===0?{envMapIntensity:.26,lightMap:null}:{}),normalScale:new T.Vector2(.72,.72),
   });
   const floor=mesh(stage,new T.PlaneGeometry(48,54),ground,0,-.026,-2);
   floor.rotation.x=-Math.PI/2;floor.castShadow=false;
@@ -248,7 +275,7 @@ export function makeScenery(id:RegionId,quality:number,chapter:number):SetPiece 
     contact(stage,x,0,z,w+1.3,d+1.2);
   }
 
-  if(isV3(chapter))animators.push((time)=>{
+  if(isV3(chapter)||isStory(chapter))animators.push((time)=>{
     const sky=climate(chapter,time,id);
     ground.roughness=id==='garden'&&sky.weather==='rain'?.64:.94;
   });
@@ -256,7 +283,7 @@ export function makeScenery(id:RegionId,quality:number,chapter:number):SetPiece 
     b(stage,chapter===14?wall:chapter===16?iron:rust,...p,...size,true);
     if(p[1]<1)bars(stage,zinc,5,p[0]-size[0]*.39,p[1]+size[1]/2+.012,p[2],size[0]*.195,.062,.024,size[2]*.84);
   }
-  if(chapter===14){
+  if(chapter===14||chapter===24){
     const water=new T.MeshPhysicalMaterial({color:0x527879,metalness:.54,roughness:.16,clearcoat:.75});
     const basin=mesh(stage,new T.PlaneGeometry(pond.right-pond.left,pond.front-pond.back),water,
       (pond.left+pond.right)/2,.027,(pond.back+pond.front)/2);
@@ -268,8 +295,8 @@ export function makeScenery(id:RegionId,quality:number,chapter:number):SetPiece 
     }
     for(const z of [-6.2,-7.8,-9.1])b(stage,glow,-16.6,1.45,z,.16,.17,.32,true);
   }
-  if(chapter===16)for(const z of [-1.5,-3.7,-6])b(stage,glow,-14.76,1.82,z,.09,.095,.49,true);
-  if(chapter===18){
+  if(chapter===16||chapter===25)for(const z of [-1.5,-3.7,-6])b(stage,glow,-14.76,1.82,z,.09,.095,.49,true);
+  if(chapter===18||chapter===28){
     for(let col=0;col<=4;col++){
       b(stage,col===3?gold:zinc,grid.x+(col-.5)*grid.step,.011,grid.z+grid.step*1.5,.04,.021,grid.step*4);
       b(stage,col===3?gold:zinc,grid.x+grid.step*1.5,.012,grid.z+(col-.5)*grid.step,grid.step*4,.021,.04);
@@ -279,7 +306,7 @@ export function makeScenery(id:RegionId,quality:number,chapter:number):SetPiece 
     for(const x of [2.2,5.6,9])b(stage,line,x,.013,9.5,x===5.6?.031:.054,.013,3.4);
     for(const z of [7.8,11.2])b(stage,line,5.6,.013,z,6.8,.013,.045);
   }
-  if(chapter===19){
+  if(chapter===19||chapter===20||chapter===29){
     const beacon=mesh(stage,ring,glow,1.5,3.14,-6.3,2.3,2.3,.9);
     beacon.castShadow=false;
     for(const x of [.05,2.95])b(stage,iron,x,1.6,-6.65,.19,3.2,.23,true);
@@ -305,6 +332,7 @@ export function makeScenery(id:RegionId,quality:number,chapter:number):SetPiece 
     b(stage,ink,-2,.018,-1.8,1.72,.053,1.52,true);
     b(stage,copper,-2,.06,-1.8,1.53,.049,1.38,true);
     const indicator=b(stage,teal,-2,.09,-1.06,.71,.061,.13,true);
+    indicator.userData.animated=true;
     animators.push((_time,active)=>{indicator.visible=active.has('core');});
     tube(stage,copper,[[-2,.056,-2.55],[-1.6,.04,-3],[.3,.035,-4],[2,.051,-3.9]],.048);
     const trench=group(stage,4.9,0,0);
@@ -342,7 +370,7 @@ export function makeScenery(id:RegionId,quality:number,chapter:number):SetPiece 
     for(let i=0;i<13;i++) {
       const roller=c(bench,i%3?zinc:rust,-2.4+i*.4,1.39,0,.24,1.91);
       roller.rotation.x=Math.PI/2;
-      if(isV3(chapter))animators.push((time,active)=>{roller.rotation.y=time*(active.has('belt-switch')?5:1.5);});
+      if(isV3(chapter)||isStory(chapter))animators.push((time,active)=>{roller.rotation.y=time*(active.has('belt-switch')||active.has('story-contact')?5:1.5);});
     }
     rail(stage,-9,-9,-2,iron);
     rail(stage,9.4,-9.5,-2,iron);
@@ -369,8 +397,8 @@ export function makeScenery(id:RegionId,quality:number,chapter:number):SetPiece 
       bars(stage,ink,14,-2.75,.009,z,.45,.21,.03,.28);
     }
     animators.push((time,active)=>{
-      portal.children[3].position.x=T.MathUtils.lerp(portal.children[3].position.x,active.has('breaker')?-1.38:-.78,.08);
-      portal.children[4].position.x=T.MathUtils.lerp(portal.children[4].position.x,active.has('breaker')?1.38:.78,.08);
+      portal.children[3].position.x=T.MathUtils.lerp(portal.children[3].position.x,(active.has('breaker')||active.has('story-contact'))?-1.38:-.78,.08);
+      portal.children[4].position.x=T.MathUtils.lerp(portal.children[4].position.x,(active.has('breaker')||active.has('story-contact'))?1.38:.78,.08);
     });
   }
   if(id==='bedroom'){
@@ -439,6 +467,10 @@ export function makeScenery(id:RegionId,quality:number,chapter:number):SetPiece 
     const water=new T.MeshPhysicalMaterial({color:0x577b66,roughness:.21,metalness:.42,clearcoat:.8,transparent:true,opacity:.8});
     const creek=mesh(stage,new T.PlaneGeometry(10.5,5.2),water,0,.018,-.15);
     creek.rotation.x=-Math.PI/2;creek.castShadow=false;
+    if(chapter===24)animators.push((_time,active)=>{
+      water.opacity=active.has('story-sluice')?.44:.8;
+      water.roughness=active.has('story-sluice')?.42:.21;
+    });
     const rippleMat=new T.MeshBasicMaterial({color:0xd2d5aa,transparent:true,opacity:.28,depthWrite:false});
     for(let i=0;i<9;i++){
       const ripple=mesh(stage,ring,rippleMat,Math.sin(i*20)*4.9,.047,Math.cos(i*15)*2.35,.28,.26,.04);
@@ -492,9 +524,11 @@ export function makeScenery(id:RegionId,quality:number,chapter:number):SetPiece 
     rainGeo.setAttribute('position',new T.BufferAttribute(vertices,3));
     const rain=new T.LineSegments(rainGeo,new T.LineBasicMaterial({color:0xc8dbcc,transparent:true,opacity:.32}));
     rain.frustumCulled=false;stage.add(rain);
+    let lastWind=-1;
     animators.push(time=>{
-      renderLeaves(time);
-      rain.visible=!isV3(chapter)||climate(chapter,time,id).weather==='rain';
+      if(time<lastWind||time-lastWind>(quality===0?.085:.035)){renderLeaves(time);lastWind=time;}
+      rain.visible=!(isV3(chapter)||isStory(chapter))||climate(chapter,time,id).weather==='rain';
+      if(!rain.visible)return;
       for(let i=0;i<count;i++){
         const y=((i*4.63-time*9)%8+8)%8,x=Math.sin(i*45.9)*12,z=Math.sin(i*91.5)*14;
         vertices.set([x,y,z,x-.11,y+.52,z+.04],i*6);
@@ -529,7 +563,7 @@ export function makeScenery(id:RegionId,quality:number,chapter:number):SetPiece 
     b(guardian,glow,0,.53,.461,1.1,.09,.06,true);
     for(const x of [-.76,.76]) b(guardian,black,x,.19,0,.3,.29,1.08,true);
     animators.push((time,active)=>{
-      guardian.visible=chapter!==12&&!active.has('terminal')&&!active.has('rescue-dock')&&!active.has('signal-panel');
+      guardian.visible=(!isStory(chapter)||chapter===23)&&chapter!==12&&!active.has('terminal')&&!active.has('rescue-dock')&&!active.has('signal-panel');
       guardian.position.set(...surveyorPosition(time));
       guardian.position.y=.02;
       guardian.rotation.y=Math.atan2(Math.cos(time*.95)*4.3,-Math.sin(time*.95)*2.1);
@@ -541,6 +575,40 @@ export function makeScenery(id:RegionId,quality:number,chapter:number):SetPiece 
     b(shelter,teal,0,2.51,1.32,2.41,.11,.08,true);
     label(shelter,'RELAY SHELTER','UNIT FABRICATED',0,2.72,1.34,2.38,.38);
     animators.push((_time,active)=>{shelter.visible=active.has('base');});
+  }
+  if(guardianGoals[chapter]){
+    const machine=group(stage);
+    const lamp=glow.clone();
+    const lampMesh=b(machine,lamp,0,.57,.52,chapter===26?.8:1.25,.12,.13,true);
+    if(chapter===26){
+      const shell=mesh(machine,sphere,ink,0,.64,0,.6,.56,.62);
+      const orbit=new T.Mesh(new T.TorusGeometry(.74,.028,5,28),iron);
+      orbit.position.y=.64;orbit.rotation.x=.6;machine.add(orbit);
+      mesh(machine,sphere,teal,0,.69,.48,.275,.16,.13);
+      animators.push(time=>{orbit.rotation.z=time*.9;shell.rotation.y=time*.75;});
+    }else if(chapter===28){
+      c(machine,ink,0,.26,0,1.42,.31);
+      c(machine,blue,0,.51,0,1.22,.34);
+      const brush=c(machine,black,0,.12,.48,.82,.12);
+      b(machine,iron,0,.78,-.16,.5,.26,.64,true);
+      animators.push(time=>{brush.rotation.y=time*8;});
+    }else{
+      b(machine,iron,0,.25,0,1.65,.42,1.13,true);
+      b(machine,rust,0,.66,0,1.27,.58,.93,true);
+      for(const x of [-.74,.74])b(machine,black,x,.17,0,.22,.25,1.21,true);
+      for(const x of [-.29,0,.29])b(machine,zinc,x,.98,0,.13,.17,.74,true);
+    }
+    animators.push((time,active)=>{
+      const motion=storyGuardian(chapter,time,active.has(guardianGoals[chapter]));
+      machine.visible=!!motion;
+      if(!motion)return;
+      machine.position.set(...motion.p);
+      if(chapter===26)machine.position.y+=Math.sin(time*4)*.12;
+      machine.rotation.y=chapter===22?0:Math.sin(motion.phase*Math.PI*2)*.7;
+      lamp.color.setHex(motion.active?0xe2a15a:0xa4d5a4);
+      lamp.emissive.copy(lamp.color);lamp.emissiveIntensity=motion.active?.6+Math.sin(time*8)*.28:.3;
+      lampMesh.scale.y=motion.active?1:.85;
+    });
   }
   if(labChapter(chapter)){
     const lab=group(stage);
@@ -595,6 +663,7 @@ export function makeScenery(id:RegionId,quality:number,chapter:number):SetPiece 
       animators.push(time=>{frame.rotation.z=Math.sin(time*.29+j)*.19;});
     }
   }
+  packSceneProps(stage,quality);
   return {stage,animate:(time,active)=>{for(const update of animators) update(time,active);}};
 }
 export function makeStation(site:Station,accent:number) {

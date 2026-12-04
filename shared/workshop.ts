@@ -65,8 +65,9 @@ export function readWorkshop(value:unknown):WorkshopSave{
 }
 export const onGrid=(piece:Placement):Point=>[grid.x+piece.col*grid.step,0,grid.z+piece.row*grid.step];
 export const pieceId=(piece:Placement)=>'base-'+piece.col+'-'+piece.row;
+export const constructionChapter=(chapter:number)=>chapter===18||chapter===28;
 export function baseStations(progress:Progress,chapter:number):Station[]{
-  if(chapter!==18)return [];
+  if(!constructionChapter(chapter))return [];
   return (progress.workshop?.pieces??[]).map(piece=>{
     const kind=piece.kind;
     const verb=kind==='charger'||kind==='seat'?'rest':kind==='repair'?'repair':kind==='garage'?'vehicle':'use';
@@ -75,7 +76,7 @@ export function baseStations(progress:Progress,chapter:number):Station[]{
   });
 }
 export function atBench(progress:Progress,actor:Player,chapter:number):boolean{
-  const positions:Point[]=chapter===18?[[-12,0,-4.7],...(progress.workshop?.pieces.filter(p=>p.kind==='bench').map(onGrid)??[])]:chapter===19?[[10.4,0,4.2]]:[];
+  const positions:Point[]=constructionChapter(chapter)?[[-12,0,-4.7],...(progress.workshop?.pieces.filter(p=>p.kind==='bench').map(onGrid)??[])]:chapter===19?[[10.4,0,4.2]]:chapter===20||chapter===29?[[10.4,0,4.2]]:[];
   return positions.some(([x,y,z])=>Math.hypot(actor.x-x,(actor.y-y)*1.6,actor.z-z)<2.75);
 }
 function pay(save:WorkshopSave,cost:Materials){
@@ -120,7 +121,7 @@ export function workshopAction(progress:Progress,actor:Player,members:readonly P
   }
   if(save.access==='host'&&!lead)return 'Only the host can spend shared materials.';
   if(kind==='store'||kind==='withdraw'){
-    const nearby=chapter===18&&save.pieces.some(piece=>{
+    const nearby=constructionChapter(chapter)&&save.pieces.some(piece=>{
       if(piece.kind!=='storage'||pieceId(piece)!==id)return false;
       const [x,,z]=onGrid(piece);
       return Math.hypot(actor.x-x,actor.z-z)<2.1&&actor.y<.75;
@@ -147,7 +148,7 @@ export function workshopAction(progress:Progress,actor:Player,members:readonly P
     save.gear.push(key);
     return 'Crafted · '+item.name;
   }
-  if(chapter!==18)return 'Construction is available on the kitchen rail grid.';
+  if(!constructionChapter(chapter))return 'Construction is available on the kitchen rail grid.';
   if(kind==='expand'){
     if(save.expanded)return 'Grid is already expanded.';
     if(!pay(save,{alloy:2,fiber:1,circuit:0}))return 'Expansion needs 2 alloy and 1 fiber.';

@@ -7,13 +7,15 @@ import { join } from 'node:path';
 import { once } from 'node:events';
 import { Client } from 'colyseus.js';
 import type { Room } from 'colyseus.js';
+import { activeScene } from '../shared/story.js';
 import { loadProgress } from '../shared/rules.js';
 import type { Player, Progress } from '../shared/rules.js';
 
 type Frame={progress:Progress;players:Record<string,Player>;time:number};
 function next<T>(setup:(resolve:(value:T)=>void)=>void) {
+  const where=new Error('Timed out waiting for room event');
   return new Promise<T>((resolve,reject)=>{
-    const timeout=setTimeout(()=>reject(new Error('Timed out waiting for room event')),5000);
+    const timeout=setTimeout(()=>reject(where),5000);
     setup(value=>{clearTimeout(timeout);resolve(value);});
   });
 }
@@ -58,14 +60,21 @@ test('real clients sync rescue carrying and V3 construction, reconnect and reope
     await waitHost(frame=>Object.keys(frame.players).length===4);
     await assert.rejects(client.joinById(host.roomId));
     host.send('action',{id:'hatch',kind:'use'});
-    assert.equal((await waitHost(frame=>frame.time>.25)).progress.chapter,13);
+    assert.equal((await waitHost(frame=>frame.time>.25)).progress.chapter,20);
     const walk=setInterval(()=>host.send('input',{x:.21,z:-1}),42);
     try {await waitHost(frame=>frame.players[host.sessionId].z<6.7);} finally {clearInterval(walk);}
     host.send('input',{x:0,z:0});
     host.send('action',{id:'pip',kind:'talk'});
     const last=clients[3];
+    const waitLast=frames(last);
     const progressed=await waitHost(frame=>frame.progress.step===1);
     assert.ok(progressed.players[host.sessionId].z<7);
+    assert.equal((await waitLast(frame=>frame.progress.story?.scene?.chapter===20)).progress.story?.scene?.start,progressed.progress.story?.scene?.start);
+    last.send('action',{kind:'scene',id:'skip'});
+    await waitHost(frame=>frame.time>progressed.time+.24);
+    assert.ok(activeScene((await waitHost(()=>true)).progress.story,20,(await waitHost(()=>true)).time));
+    host.send('action',{kind:'scene',id:'pause'});
+    const paused=await waitLast(frame=>frame.progress.story?.scene?.pausedAt!==undefined);
     const lost=next<void>(done=>last.onLeave(()=>done()));
     last.connection.close();
     await lost;
@@ -76,6 +85,14 @@ test('real clients sync rescue carrying and V3 construction, reconnect and reope
     rejoined.send('hello');
     assert.equal((await waitRejoined(frame=>frame.players[last.sessionId]?.online)).progress.step,1);
     assert.equal(rejoined.sessionId,last.sessionId);
+    const reunited=await waitRejoined(frame=>frame.progress.story?.scene?.pausedAt!==undefined);
+    assert.equal(reunited.progress.story?.scene?.pausedAt,paused.progress.story?.scene?.pausedAt);
+    await waitHost(frame=>frame.time>(paused.progress.story?.scene?.pausedAt??0)+.21);
+    host.send('action',{kind:'scene',id:'resume'});
+    await waitRejoined(frame=>!!frame.progress.story?.scene&&frame.progress.story.scene.pausedAt===undefined);
+    await waitHost(frame=>frame.time>reunited.time+.4);
+    host.send('action',{kind:'scene',id:'skip'});
+    await waitRejoined(frame=>!frame.progress.story?.scene);
     await Promise.all(clients.map(room=>room.leave()));
     clients.length=0;
     let resumed:Room|undefined;

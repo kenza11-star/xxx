@@ -4,13 +4,14 @@ import { chapters, finales, raceRoute, stationsFor } from '../shared/campaign.js
 import type { Point } from '../shared/campaign.js';
 import { act, cleanDrive, distance, goal, loadProgress, neutral, newPlayer, newProgress, stationPosition, tickRace } from '../shared/rules.js';
 import type { Drive, Progress } from '../shared/rules.js';
+import { activeScene, guardian } from '../shared/story.js';
 import { fixedStep, initPhysics, Physics } from '../shared/physics.js';
 
 before(async()=>{await initPhysics();});
 const physics=new Set<Physics>();
 after(()=>{for(const world of physics)world.dispose();});
 
-function expedition(version:1|2|3=1) {
+function expedition(version:1|2|3|4=1) {
   const world=new Physics();
   physics.add(world);
   const progress=newProgress(version),player=newPlayer();
@@ -221,4 +222,40 @@ test('V3 conveyor controls and exit are reachable over solid service stairs',()=
   use('belt-switch');
   walk(-3,-4.5);at('belt-service');
   assert.equal(progress.chapter,14);
+});
+
+test('walks the complete V4 campaign through actual Rapier scenery to a secret ending',()=>{
+  const {world,progress,player,walk,wait,use,at}=expedition(4);
+  const skip=()=> {
+    assert.ok(activeScene(progress.story,progress.chapter,world.time));
+    act(progress,player,[player],{id:'skip',kind:'scene'},world.time);
+  };
+  const safePhase=()=> {
+    for(let i=0;i<275&&guardian(progress.chapter,world.time,false)?.active;i++)wait(1);
+    assert.equal(guardian(progress.chapter,world.time,false)?.active,false);
+  };
+  at('pip');skip();at('core');at('breaker');at('hatch');
+  at('tess');skip();at('axle');walk(-2,-4.3);use('story-radio','answer');at('vent');
+  at('story-reset');skip();at('story-weight');walk(2,-.56);safePhase();use('story-contact');at('story-power');
+  at('rescue-ash');skip();at('rescue-cell');at('rescue-dock');walk(-.5,-3);use('story-fin','stay');
+  walk(.5,-7);walk(.5,-10);at('rescue-exit');
+  at('fern');skip();
+  walk(-2.4,3.65);
+  walk(-2.4,1.8,true);wait(24);
+  walk(-2.4,-.14,true);wait(24);
+  walk(-2.4,-2.5,true);wait(24);
+  assert.ok(player.y>1.5);
+  use('gauge');walk(-2.4,-5.5);at('story-sluice');
+  walk(4,-11);walk(-11,-11);walk(-12.5,-3.8);walk(-15.1,-3.45);at('story-charter');
+  walk(-15.1,-3.45);walk(-10,-3.4);walk(-9,-9);at('burrow');
+  at('lab-beacon');skip();at('lab-fuse',8.4,3);
+  walk(9.5,4.5);walk(12.9,4.5);at('story-zero');at('story-terminal',15,4.55);
+  at('echo');skip();at('gravity');
+  walk(-2,1.4);walk(-2,-.4,true);wait(55);walk(-2.5,-4.4,true);wait(55);
+  assert.ok(player.y>2.3);
+  safePhase();use('story-bank');at('disconnect');
+  at('story-record');skip();walk(3,3);use('story-archive','share');walk(.5,-7);at('story-lift');
+  at('story-tess',1,5);skip();at('story-east');walk(4,-3);walk(-4,-3);at('story-west');at('story-home');
+  at('story-pip');skip();walk(0,-10);use('story-end','waystations');
+  assert.equal(progress.story?.outcome,'waystations');
 });

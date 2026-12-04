@@ -1,3 +1,4 @@
+import { isStory, storyChapters, storyMissions, storySites, storySources } from './story.js';
 import { expansionSites, isV3, newMissions, raceV3, v3Route } from './expansion.js';
 export type RegionId = 'workshop' | 'bedroom' | 'kitchen' | 'garden' | 'underground' | 'digital';
 export type Point = readonly [number, number, number];
@@ -161,8 +162,8 @@ const v2Stations:Record<number,Station[]>={
 };
 export const v2Start=8;
 export const v2End=12;
-export const isV2=(chapter:number)=>chapter>=v2Start;
-export const campaignChapters=(chapter:number):number[]=>isV3(chapter)?[...v3Route]:isV2(chapter)?[8,9,10,11,12]:[0,1,2,3,4,5,6,7];
+export const isV2=(chapter:number)=>chapter>=v2Start&&chapter<=v2End;
+export const campaignChapters=(chapter:number):number[]=>isStory(chapter)?[...storyChapters]:isV3(chapter)?[...v3Route]:isV2(chapter)?[8,9,10,11,12]:[0,1,2,3,4,5,6,7];
 export const v2Notes:Record<number,readonly string[]>={
   8:['Follow the striped lane to PIP.','The blue and orange core sits left of the lane. Pull it onto the copper contacts.','Follow the copper cable to the breaker on the right.','Use the orange hatch at the back wall.'],
   9:['Use the lit relay to the left of the entry lane.','Use either the counterweight, TESS near the entry, or a teammate on the right copper contact. Close the left plate.','Use the far vent console to reach the foundation.'],
@@ -171,7 +172,7 @@ export const v2Notes:Record<number,readonly string[]>={
   12:['Power the decoder near the stasis pods.','Pull the blue amplifier core just before the east-side gate.','Enter the hidden lab and talk to UNIT ZERO.','Use the transmitter at the signal wall and choose who hears the call.'],
 };
 export const challengeKinds:Record<string,'puzzle'|'relay'|'collect'>={'circuit-trial':'puzzle','relay-trial':'relay','survey-trial':'collect','v3-parkour':'relay','v3-circuit-puzzle':'puzzle','v3-treasure':'collect'};
-export const allStations=()=>[...Object.values(regions).flatMap(region=>region.stations),...Object.values(v2Stations).flat(),...Object.values(expansionSites).flat()];
+export const allStations=()=>[...Object.values(regions).flatMap(region=>region.stations),...Object.values(v2Stations).flat(),...Object.values(expansionSites).flat(),...Object.values(storySites).flat()];
 export const chapters = [
   { title:'Awakening', region:'workshop', steps:['pip','core','breaker','hatch'], hints:['Speak to PIP beside the service lane.','Use Magnet on the iron core.','Pulse the service breaker.','Open the hatch at the end of the workshop.'] },
   { title:'Lost Frequency', region:'bedroom', steps:['tess','axle','relay','vent'], hints:['Find TESS beside the rug.','Pull the track axle with Magnet.','Pulse the toy radio.','Enter the kitchen duct.'] },
@@ -187,6 +188,7 @@ export const chapters = [
   {title:'Giant Garden',region:'garden',steps:['fern','gauge','garden-lock','garden-exit'],hints:['Speak to FERN at the edge of the channel.','Jump the stepping stones on the left and read the tide gauge.','Power the sluice lock.','Descend through the laboratory drain.']},
   {title:'Unknown Signal',region:'underground',steps:['lab-beacon','lab-fuse','lab-npc','lab-final'],hints:['Decode the signal.','Move the amplifier core to the gate.','Speak to UNIT ZERO in the lab.','Choose what to transmit.']},
   ...newMissions,
+  ...storyMissions,
 ] as const;
 export const finales = {
   connect:{ title:'Many Little Lights', text:'You reconnect the network as a commons. Each unit can listen, answer, or go quiet. On the first evening, every lamp in the house blinks three times.' },
@@ -207,9 +209,15 @@ export const expressions = ['Auto','Happy','Sad','Surprised','Confused','Sleepy'
 export const colors = ['Ice','Amber','Mint','Lilac'] as const;
 const expansionCache=new Map<number,Station[]>();
 export function stationsFor(chapter:number): Station[] {
-  if(isV3(chapter)){
+  if(isStory(chapter)||isV3(chapter)){
     const cached=expansionCache.get(chapter);
     if(cached)return cached;
+    if(isStory(chapter)){
+      const {chapter:source,keep}=storySources[chapter];
+      const common=source===undefined?regions[chapters[chapter].region].stations:stationsFor(source);
+      const sites=[...common.filter(site=>keep.includes(site.id)),...storySites[chapter]];
+      expansionCache.set(chapter,sites);return sites;
+    }
     const keep:Record<number,string[]>={13:['pip','core','w-scrap','w-secret','w-rest','w-race'],14:['fern','gauge','g-climb','g-scrap','g-secret','g-race'],15:['b-scrap','b-secret'],16:['u-secret','u-repair'],17:['echo','gravity','d-secret'],18:['k-secret','k-repair'],19:['w-rest','w-race','w-secret']};
     const sites=[...regions[chapters[chapter].region].stations.filter(site=>keep[chapter].includes(site.id)),...expansionSites[chapter]];
     expansionCache.set(chapter,sites);return sites;

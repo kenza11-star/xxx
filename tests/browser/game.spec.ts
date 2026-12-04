@@ -8,16 +8,24 @@ test('solo game starts, advances the workshop objective, saves, loads and works 
   await page.screenshot({path:info.outputPath('title.png')});
   await page.getByRole('button',{name:/^▶?\s*Play/}).click();
   await expect(page.locator('#objective')).toContainText('Speak to PIP');
-  await expect(page.locator('#chapter')).toHaveText('CHAPTER 01 / 07');
+  await expect(page.locator('#chapter')).toHaveText('CHAPTER 01 / 10');
   await page.keyboard.press('KeyJ');
-  await expect(page.getByRole('listitem').filter({hasText:'Sky Journey'})).toBeVisible();
-  await expect(page.getByRole('listitem').filter({hasText:'Lost Frequency'})).toHaveCount(0);
+  await expect(page.getByRole('listitem').filter({hasText:'Homecoming'})).toBeVisible();
+  await expect(page.getByRole('listitem').filter({hasText:'Lost Frequency'})).toBeVisible();
   await page.keyboard.press('Escape');
   await page.keyboard.down('KeyW');
   await expect(page.locator('#action-name')).toHaveText('PIP-07');
   await page.keyboard.up('KeyW');
   await page.keyboard.press('KeyE');
   await expect(page.locator('#objective')).toContainText('iron core');
+  await expect(page.locator('#cinematic')).toBeVisible();
+  await expect(page.locator('#film-speaker')).toHaveText('PIP-07');
+  await page.getByRole('button',{name:'Pause film'}).click();
+  await expect(page.getByRole('button',{name:'Resume film'})).toBeVisible();
+  await page.screenshot({path:info.outputPath('cinematic.png')});
+  await page.getByRole('button',{name:'Resume film'}).click();
+  await page.getByRole('button',{name:'Skip film'}).click();
+  await expect(page.locator('#cinematic')).toBeHidden();
   await page.screenshot({path:info.outputPath('workshop.png')});
   await page.keyboard.press('KeyM');
   await expect(page.getByRole('img',{name:'The Workshop floor plan'})).toBeVisible();
@@ -56,6 +64,7 @@ test('mobile landscape touch moves and accepts contextual action',async({browser
   await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
   await page.getByRole('button',{name:'Interact',exact:true}).tap();
   await expect(page.locator('#objective')).toContainText('iron core');
+  await page.getByRole('button',{name:'Skip film'}).tap();
   await expect(page.getByRole('button',{name:'Jump',exact:true})).toBeVisible();
   await page.screenshot({path:info.outputPath('mobile.png')});
   await context.close();
@@ -86,7 +95,10 @@ test('two browsers join a room, sync objective changes, and reconnect',async({br
   await expect(host.locator('#action-name')).toHaveText('PIP-07');
   await host.keyboard.up('KeyW');
   await host.keyboard.press('KeyE');
-  await expect(guest.locator('#objective')).toContainText('iron core');
+  await expect(guest.locator('#cinematic')).toBeVisible();
+  await expect(guest.locator('#film-speaker')).toHaveText('PIP-07');
+  await host.getByRole('button',{name:'Pause film'}).click();
+  await expect(guest.getByRole('button',{name:'Resume film'})).toBeVisible();
   await guest.reload({waitUntil:'domcontentloaded'});
   await expect(host.locator('#squad')).toContainText('1/4');
   await openNetwork(guest);
@@ -96,6 +108,9 @@ test('two browsers join a room, sync objective changes, and reconnect',async({br
     return status?.startsWith('Connection failed')?status:document.getElementById('squad')?.textContent;
   }),{timeout:25000}).toContain('2/4');
   await expect(guest.locator('#squad')).toContainText('2/4');
+  await expect(guest.getByRole('button',{name:'Resume film'})).toBeVisible();
+  await host.getByRole('button',{name:'Skip film'}).click();
+  await expect(guest.locator('#cinematic')).toBeHidden();
   await expect(guest.locator('#objective')).toContainText('iron core');
   await hostContext.close();
   await guestContext.close();
@@ -135,7 +150,7 @@ test('Indonesian menu, saved frame limit and touch swipe zoom',async({browser,ba
   await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
   await expect.poll(async()=>Number(await zoom.getAttribute('aria-valuenow'))).toBeLessThan(swiped-.5);
   await page.getByRole('button',{name:'Jurnal misi',exact:true}).tap();
-  await expect(page.getByText(/Ikuti jalur bergaris/)).toBeVisible();
+  await expect(page.getByText(/lampu servis/)).toBeVisible();
   await context.close();
 });
 
@@ -175,4 +190,49 @@ test('V3 kitchen bench crafts equipment, places a rotated module, and preserves 
   await page.locator('#continue').click();
   await page.keyboard.press('KeyB');
   await expect(page.locator('button[data-build-slot="0,0"]')).toHaveText('Charger');
+});
+
+test('V4 save slots preserve a branching ending and unlock New Game Plus',async({browser,baseURL})=>{
+  const context=await browser.newContext({baseURL,viewport:{width:640,height:365}});
+  await context.addInitScript(()=>localStorage.setItem('lu:prefs',JSON.stringify({quality:0,volume:0})));
+  const page=await context.newPage();
+  await page.goto('/');
+  await expect(page.locator('#play')).toBeEnabled();
+  await page.evaluate(()=>new Promise<void>((resolve,reject)=>{
+    const open=indexedDB.open('little-units',1);
+    open.onerror=()=>reject(open.error);
+    open.onsuccess=()=>{
+      const tx=open.result.transaction('campaign','readwrite');
+      tx.objectStore('campaign').put({chapter:20,step:1},'solo');
+      tx.objectStore('campaign').put({
+        chapter:29,step:1,activated:['story-pip'],collected:['story-charter'],
+        story:{choices:{'story-fin':'stay','story-archive':'share'},completed:[20,21,22,23,24,25,26,27,28]},
+      },'solo-2');
+      tx.oncomplete=()=>{open.result.close();resolve();};
+      tx.onerror=()=>reject(tx.error);
+    };
+  }));
+  await page.reload();
+  await expect(page.locator('#play')).toBeEnabled();
+  await page.getByRole('button',{name:'Chapters and saves'}).click();
+  await page.getByRole('button',{name:/Slot 2/}).click();
+  await page.locator('#panel-content').getByRole('button',{name:'Continue',exact:true}).click();
+  await expect(page.locator('#mission-title')).toHaveText('Homecoming');
+  await page.keyboard.down('KeyW');
+  await expect(page.locator('#action-name')).toHaveText('Network console');
+  await page.keyboard.up('KeyW');
+  await page.keyboard.press('KeyE');
+  await page.getByRole('button',{name:'Build a network of voluntary waystations'}).click();
+  await expect(page.locator('#cinematic')).toBeVisible();
+  await page.getByRole('button',{name:'Skip film'}).click();
+  await expect(page.getByRole('heading',{name:'Leave a Light On'})).toBeVisible();
+  await page.getByRole('button',{name:'Main menu'}).click();
+  await page.getByRole('button',{name:'Chapters and saves'}).click();
+  await expect(page.getByRole('button',{name:'Replay',exact:true})).toHaveCount(10);
+  await page.getByRole('button',{name:'New Game Plus'}).click();
+  await expect(page.locator('#mission-title')).toHaveText('Awakening');
+  await page.reload();
+  await page.locator('#continue').click();
+  await expect(page.locator('#objective')).toContainText('iron core');
+  await context.close();
 });

@@ -1,3 +1,4 @@
+import { storyIndonesian } from './story-language.js';
 const id:Record<string,string>={
   'Play':'Mulai','Continue':'Lanjut','Multiplayer':'Mabar','Settings':'Pengaturan','Main menu':'Menu utama',
   'Controls':'Kontrol','CONTROLS':'KONTROL','Close':'Tutup','Game HUD':'Antarmuka permainan','Little Units 3D world':'Dunia 3D Little Units',
@@ -288,6 +289,7 @@ export const missionNotes=pairs.map(notes=>notes.map(([english])=>english));
 
 export function translator(value:string,language:'id'|'en'):string {
   if(language==='en')return errors[value]??value;
+  if(Object.hasOwn(storyIndonesian,value))return storyIndonesian[value];
   if(Object.hasOwn(id,value))return id[value];
   if(value.startsWith('Recovered · '))return 'Diambil · '+translator(value.slice(12),language);
   if(value.startsWith('Signal sent · '))return 'Isyarat dikirim · '+translator(value.slice(14),language);

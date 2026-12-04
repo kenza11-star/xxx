@@ -163,3 +163,19 @@ details p{padding-top:5px}
 #workshop-status{color:#efc688;min-height:18px}
 #photo-bar{position:fixed;right:max(14px,env(safe-area-inset-right));bottom:max(14px,env(safe-area-inset-bottom));z-index:7;display:flex;gap:6px}
 .photo-mode #shade{display:none}
+#hazard-status{display:block;margin-top:5px;color:#ebc18e;font:10px Plex,monospace}
+#hazard-status[hidden]{display:none}
+#cinematic{position:fixed;z-index:5;inset:0;pointer-events:none;border-block:clamp(14px,6vh,56px) solid #101516}
+#film-caption{position:absolute;left:50%;bottom:9%;transform:translateX(-50%);width:max-content;max-width:min(76vw,680px);text-align:center;color:#f4f1de;background:#111819ee;border-bottom:1px solid #9b845f;padding:10px 16px;line-height:1.45}
+#film-caption strong{display:block;color:#e9bd87;font:11px Plex,monospace;margin-bottom:3px}
+.large-subtitles #film-caption{font-size:1.25rem}
+.film-controls{pointer-events:auto;position:absolute;top:8px;right:max(8px,env(safe-area-inset-right));display:flex;gap:6px}
+.film-controls button{min-height:35px;font-size:12px}
+.in-cinematic #hud{visibility:hidden}
+.chapter-select li{display:flex;justify-content:space-between;align-items:center;gap:10px;padding-block:4px;border-bottom:1px solid #50605b88}
+.chapter-select button{min-height:30px}
+.dialogue-options{display:grid;gap:6px}
+.dialogue-options button{text-align:left}
+[data-save-slot]{display:grid;text-align:left;gap:3px;min-width:7em}
+[data-save-slot] small{color:#ccd1bc}
+@media(max-height:460px){.film-controls button{min-height:30px;padding:4px 8px}#film-caption{padding:5px 12px}}
