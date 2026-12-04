@@ -10,6 +10,8 @@ export interface Station {
   reward?: number;
   secret?: boolean;
   moveTo?: Point;
+  routine?: readonly Point[];
+  response?: string;
 }
 export interface Region {
   name: string;
@@ -121,6 +123,54 @@ export const regions: Record<RegionId, Region> = {
     solids:[solid(-2,.67,-.4,3,1.34,1.7),solid(-2.5,1.225,-4.4,3,2.45,2),solid(7,.65,-2,2,1.3,3)],
   },
 };
+const v2Stations:Record<number,Station[]>={
+  8:[...regions.workshop.stations,
+    s('workshop-cart','Service kart',10.5,6.1,'vehicle'),
+    s('garage-race','Garage Sprint',12,8.3,'race'),
+  ],
+  9:[
+    ...regions.kitchen.stations.filter(site=>!['plate','garden-door'].includes(site.id)),
+    {...s('blackout-assist','TESS-02',5,5,'talk','I’ll take the right contact. Close the other one when my light turns green.'),routine:[[5,0,5],[5,0,3.8],[6.4,0,4.2]],response:'I’m holding the right plate. You can close the left one.'},
+    s('blackout-plate','Twin pressure plate',2,-2,'plate','Power is stable. The missing unit’s beacon is coming from the foundation.'),
+    s('blackout-exit','Foundation access',0,-11,'use','TESS stays behind to keep the house lights on.'),
+    s('circuit-trial','Circuit Trial',-11,6,'race'),
+  ],
+  10:[
+    ...regions.underground.stations.filter(site=>['u-secret','u-scrap','u-repair'].includes(site.id)),
+    s('rescue-ash','ASH-04',2,5,'talk','A unit is trapped in the stasis bay. Bring a reserve cell to the cradle before the surveyor drains your charge.'),
+    {...s('rescue-cell','Reserve power cell',-5.6,3,'carry','Reserve cell secured. A teammate can grip the other side.'),reward:0},
+    s('rescue-dock','Stasis cradle',-3,-2,'deliver','The cradle lights up. FIN-06 opens its eyes.'),
+    {...s('rescue-fin','FIN-06',-.5,-3,'talk','I’m all right. I heard the signal coming from under the garden. Take the drain passage.'),routine:[[-.5,0,-3],[1,0,-3.6],[1.2,0,-1.8]],response:'I’ll stay near the cradle while my charge recovers.'},
+    s('rescue-exit','Drain passage',0,-11,'use','The old passage opens into daylight.'),
+  ],
+  11:[
+    ...regions.garden.stations.filter(site=>site.id!=='burrow'),
+    s('garden-lock','Sluice lock',4,-6,'pulse','The sluice opens. A lab access light flickers beneath the drain.'),
+    s('garden-exit','Laboratory drain',0,-11,'use','Water falls away to reveal a cable running down the passage.'),
+    s('relay-trial','Twin Relay',10,5,'race'),
+    s('survey-trial','Washer Survey',-11,6,'race'),
+  ],
+  12:[
+    ...regions.underground.stations.filter(site=>['u-secret','u-repair'].includes(site.id)),
+    {...s('lab-npc','UNIT ZERO',13,7,'talk','The signal was a call for help. Restore the amplifier and you can decide whether the network should carry it.'),routine:[[13,0,7],[14.1,0,6.3],[13.1,0,5.1]],response:'Go ahead. The transmitter is by the signal wall.'},
+    s('lab-beacon','Signal decoder',-3,-2,'pulse','Coordinates recovered. A service gate on the east side is responding.'),
+    {...s('lab-fuse','Amplifier core',8,3,'magnet','The core slides into the gate contacts. The lab opens.'),moveTo:[10,0,4]},
+    s('lab-final','Signal transmitter',15,4.3,'choose'),
+  ],
+};
+export const v2Start=8;
+export const v2End=12;
+export const isV2=(chapter:number)=>chapter>=v2Start;
+export const campaignChapters=(chapter:number):number[]=>isV2(chapter)?[8,9,10,11,12]:[0,1,2,3,4,5,6,7];
+export const v2Notes:Record<number,readonly string[]>={
+  8:['Follow the striped lane to PIP.','The blue and orange core sits left of the lane. Pull it onto the copper contacts.','Follow the copper cable to the breaker on the right.','Use the orange hatch at the back wall.'],
+  9:['Use the lit relay to the left of the entry lane.','Use either the counterweight, TESS near the entry, or a teammate on the right copper contact. Close the left plate.','Use the far vent console to reach the foundation.'],
+  10:['Find ASH beside the entry.','Pick up the reserve cell to the left. In co-op another unit can take the second grip. Deliver it to the cradle left of center.','Talk to FIN at the cradle after it wakes.','Go around the pods to the panel on the rear wall.'],
+  11:['Find FERN near the first stepping stone.','Use the root grips or jump up the stones on the left to reach the gauge.','Follow the far bank to the blue sluice controls on the right.','Enter the newly opened drain at the rear wall.'],
+  12:['Power the decoder near the stasis pods.','Pull the blue amplifier core just before the east-side gate.','Enter the hidden lab and talk to UNIT ZERO.','Use the transmitter at the signal wall and choose who hears the call.'],
+};
+export const challengeKinds:Record<string,'puzzle'|'relay'|'collect'>={'circuit-trial':'puzzle','relay-trial':'relay','survey-trial':'collect'};
+export const allStations=()=>[...Object.values(regions).flatMap(region=>region.stations),...Object.values(v2Stations).flat()];
 export const chapters = [
   { title:'Awakening', region:'workshop', steps:['pip','core','breaker','hatch'], hints:['Speak to PIP beside the service lane.','Use Magnet on the iron core.','Pulse the service breaker.','Open the hatch at the end of the workshop.'] },
   { title:'Lost Frequency', region:'bedroom', steps:['tess','axle','relay','vent'], hints:['Find TESS beside the rug.','Pull the track axle with Magnet.','Pulse the toy radio.','Enter the kitchen duct.'] },
@@ -130,6 +180,11 @@ export const chapters = [
   { title:'Digital Escape', region:'digital', steps:['echo','gravity','memory','disconnect'], hints:['Speak to the echo.','Pulse the gravity register.','Jump from the near bank to the high memory bank.','Disconnect at the far end.'] },
   { title:'Forgotten Origins', region:'underground', steps:['origin','base','lab-door'], hints:['Read the origin archive.','Use the fabricator to build a relay shelter. Collect nearby spare plates if needed.','Take the return lift.'] },
   { title:'Homecoming', region:'workshop', steps:['home-pip','decision'], hints:['Tell PIP what you found.','Choose what to do with the network.'] },
+  {title:'Awakening',region:'workshop',steps:['pip','core','breaker','hatch'],hints:['Speak to PIP beside the service lane.','Use Magnet on the iron core.','Pulse the service breaker.','Open the hatch at the end of the workshop.']},
+  {title:'Blackout',region:'kitchen',steps:['kettle','blackout-plate','blackout-exit'],hints:['Pulse the counter relay.','Close the twin pressure circuit.','Find the foundation access.']},
+  {title:'Missing Unit',region:'underground',steps:['rescue-ash','rescue-dock','rescue-fin','rescue-exit'],hints:['Speak to ASH by the entrance.','Carry a reserve cell to the stasis cradle.','Check on FIN-06.','Enter the drain passage.']},
+  {title:'Giant Garden',region:'garden',steps:['fern','gauge','garden-lock','garden-exit'],hints:['Speak to FERN at the edge of the channel.','Jump the stepping stones on the left and read the tide gauge.','Power the sluice lock.','Descend through the laboratory drain.']},
+  {title:'Unknown Signal',region:'underground',steps:['lab-beacon','lab-fuse','lab-npc','lab-final'],hints:['Decode the signal.','Move the amplifier core to the gate.','Speak to UNIT ZERO in the lab.','Choose what to transmit.']},
 ] as const;
 export const finales = {
   connect:{ title:'Many Little Lights', text:'You reconnect the network as a commons. Each unit can listen, answer, or go quiet. On the first evening, every lamp in the house blinks three times.' },
@@ -138,6 +193,10 @@ export const finales = {
 const defaultRace: readonly Point[] = [[3,0,3],[4.8,0,-3],[.1,0,-7],[-3.8,0,-5],[-2,0,3]];
 const footCourses:Partial<Record<string,readonly Point[]>>={
   'w-race':[[-4.5,0,4],[-3.5,0,-1],[-5,.92,-4.7],[0,0,-8],[4,0,-1],[1,0,5]],
+  'garage-race':[[10.5,0,10],[3.8,0,11],[-5.5,0,10],[-5.1,0,5.0],[2.8,0,1.4],[10.8,0,6.1]],
+  'circuit-trial':[[-10,0,4],[-10,0,-1],[-7,0,-6],[-11,0,-8]],
+  'relay-trial':[[12.8,.26,4.4],[13,.46,1.8],[13,.46,-1.6],[10,0,-4]],
+  'survey-trial':[[-13,0,5],[-16,0,0],[-12,0,-5],[-8,0,-8],[-5.6,0,-5]],
   'g-race':[[5.6,0,1],[5.4,0,-3],[0,0,-6],[-5.7,0,-2],[-5.7,0,3],[0,0,6]],
 };
 export const raceRoute=(station:string)=>footCourses[station]??defaultRace;
@@ -145,6 +204,7 @@ export const emotes = ['Wave','Thanks','Over here','Need help','Ready','Rest'] a
 export const expressions = ['Auto','Happy','Sad','Surprised','Confused','Sleepy','Angry','Low battery','Scanning'] as const;
 export const colors = ['Ice','Amber','Mint','Lilac'] as const;
 export function stationsFor(chapter:number): Station[] {
+  if(v2Stations[chapter]) return v2Stations[chapter];
   if (chapter===7) return [
     ...regions.workshop.stations.filter(item=> !['pip','core','breaker','hatch'].includes(item.id)),
     s('home-pip','PIP-07',1,5,'talk','You found them. Tell me something, unit. Would you rather have a voice in the network or a path of your own?'),

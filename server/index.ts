@@ -6,7 +6,7 @@ import { randomBytes } from 'node:crypto';
 import { Server, Room } from '@colyseus/core';
 import type { Client } from '@colyseus/core';
 import { WebSocketTransport } from '@colyseus/ws-transport';
-import { act, cleanDrive, loadProgress, locationChapter, neutral, newProgress, tickRace } from '../shared/rules.js';
+import { act, cleanDrive, cooperativeDrive, loadProgress, locationChapter, neutral, newProgress, tickRace } from '../shared/rules.js';
 import type { Drive, Player, Progress } from '../shared/rules.js';
 import { checkpointPlayer, fixedStep, initPhysics, Physics } from '../shared/physics.js';
 
@@ -18,7 +18,7 @@ mkdirSync(vault,{recursive:true});
 const validKey=(value:unknown):value is string=>typeof value==='string'&&/^[0-9a-f]{48}$/.test(value);
 const fileFor=(key:string)=>resolve(vault,key+'.json');
 const activeKeys=new Set<string>();
-type Member={player:Player; drive:Drive; received:number; client:Client; acted:number};
+type Member={player:Player; drive:Drive; received:number; client:Client; acted:number; jump:boolean};
 type WireAction={id?:unknown;kind?:unknown;choice?:unknown};
 class Adventure extends Room {
   maxClients=4;
@@ -49,6 +49,7 @@ class Adventure extends Room {
       const member=this.members.get(client.sessionId);
       if(!member) return;
       member.drive=cleanDrive(data);
+      member.jump ||= member.drive.jump;
       member.received=this.frame;
     });
     this.onMessage('appearance',(client,data:{color?:number;expression?:number}|null)=>{
@@ -64,10 +65,10 @@ class Adventure extends Room {
       const before=locationChapter(this.progress);
       const raw=JSON.stringify(this.progress);
       const result=act(this.progress,member.player,[...this.members.values()].map(v=>v.player),
-        {id:data.id,kind:data.kind,choice:typeof data.choice==='string'?data.choice:undefined});
+        {id:data.id,kind:data.kind,choice:typeof data.choice==='string'?data.choice:undefined},this.physics.time);
       if(before!==locationChapter(this.progress)){
         this.physics.setChapter(locationChapter(this.progress));
-        for(const value of this.members.values()) value.drive=neutral;
+        for(const value of this.members.values()){value.drive=neutral;value.jump=false;}
       }
       const changed=raw!==JSON.stringify(this.progress);
       if(changed) this.persist();
@@ -77,11 +78,13 @@ class Adventure extends Room {
     });
     this.setSimulationInterval(()=>{
       this.frame++;
+      const all=[...this.members.values()].map(member=>member.player);
       for(const member of this.members.values()) {
         if(!member.player.online) continue;
-        const notice=this.physics.move(member.player,this.frame-member.received<12?member.drive:neutral,this.progress);
+        const notice=this.physics.move(member.player,cooperativeDrive(this.progress,member.player,all,this.frame-member.received<12?{...member.drive,jump:member.drive.jump||member.jump}:neutral),this.progress);
+        member.jump=false;
         if(notice) member.client.send('notice',{text:notice});
-        const finish=tickRace(this.progress,member.player,fixedStep);
+        const finish=tickRace(this.progress,member.player,fixedStep,all);
         if(finish) {
           if(!member.player.race) this.persist();
           if(member.player.race) member.client.send('notice',{text:finish});
@@ -97,7 +100,7 @@ class Adventure extends Room {
     const first=[...this.members.values()].find(member=>member.player.online)?.player;
     if(first){player.x=Math.max(-10,Math.min(10,first.x-.9));player.z=Math.max(-11.7,Math.min(11,first.z+.6));player.y=first.y;}
     player.color=this.members.size%4;
-    this.members.set(client.sessionId,{player,drive:neutral,client,received:0,acted:-20});
+    this.members.set(client.sessionId,{player,drive:neutral,client,received:0,acted:-20,jump:false});
     if(!this.host) {
       this.host=client.sessionId;
     }
@@ -107,6 +110,7 @@ class Adventure extends Room {
     if(!member) return;
     member.player.online=false;
     member.drive=neutral;
+    member.jump=false;
     if(!consented) {
       try {
         member.client=await this.allowReconnection(client,35);

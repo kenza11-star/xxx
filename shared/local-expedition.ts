@@ -1,5 +1,5 @@
 import { Physics, checkpointPlayer, fixedStep } from './physics.js';
-import { act, cleanDrive, loadProgress, locationChapter, neutral, tickRace } from './rules.js';
+import { act, cleanDrive, cooperativeDrive, loadProgress, locationChapter, neutral, tickRace } from './rules.js';
 import type { Drive, Player, Progress } from './rules.js';
 
 export interface ExpeditionFrame {
@@ -55,7 +55,7 @@ export class LocalExpedition {
     const oldProgress=JSON.stringify(this.progress);
     const result=act(this.progress,member.player,[...this.members.values()].map(entry=>entry.player),{
       id:message.id,kind:message.kind,choice:typeof message.choice==='string'?message.choice:undefined,
-    });
+    },this.physics.time);
     if(oldChapter!==locationChapter(this.progress)){
       this.physics.setChapter(locationChapter(this.progress));
       for(const entry of this.members.values()){entry.drive=neutral;entry.jump=false;}
@@ -64,12 +64,13 @@ export class LocalExpedition {
   }
   step(notice:(id:string,text:string,all?:boolean)=>void){
     this.tick++;
+    const all=[...this.members.values()].map(member=>member.player);
     for(const [id,member] of this.members) {
       const recent=this.tick-member.lastInput<12;
-      const result=this.physics.move(member.player,recent?{...member.drive,jump:member.jump||member.drive.jump}:neutral,this.progress);
+      const result=this.physics.move(member.player,cooperativeDrive(this.progress,member.player,all,recent?{...member.drive,jump:member.jump||member.drive.jump}:neutral),this.progress);
       member.jump=false;
       if(result) notice(id,result);
-      const race=tickRace(this.progress,member.player,fixedStep);
+      const race=tickRace(this.progress,member.player,fixedStep,all);
       if(race) notice(id,race,!member.player.race);
     }
     this.physics.step();

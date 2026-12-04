@@ -1,12 +1,12 @@
 import { NearbyRoom } from './nearby-room.js';
 import { translator, translateTree, missionNotes } from './language.js';
-import { floorBounds, regionSolids } from '../shared/layout.js';
+import { floorBounds, labGate, labWalls, regionSolids } from '../shared/layout.js';
 import { FrameClock } from './frame-rate.js';
 import './style.css';
 import type { Room } from 'colyseus.js';
-import { chapters, colors, emotes, expressions, finales, raceRoute, regions, stationsFor } from '../shared/campaign.js';
+import { allStations, campaignChapters, challengeKinds, chapters, colors, emotes, expressions, finales, raceRoute, regions, stationsFor, v2Notes } from '../shared/campaign.js';
 import type { Station } from '../shared/campaign.js';
-import { act, batteryCapacity, goal, locationChapter, nearby, neutral, newPlayer, newProgress, surveyChapters, tickRace } from '../shared/rules.js';
+import { act, atCheckpoint, batteryCapacity, cooperativeDrive, goal, locationChapter, nearby, neutral, newPlayer, newProgress, stationPosition, travelChapters, tickRace } from '../shared/rules.js';
 import type { Action, Drive, Player, Progress } from '../shared/rules.js';
 import { checkpointPlayer, fixedStep, initPhysics, Physics } from '../shared/physics.js';
 import { loadRobot } from './robot.js';
@@ -60,11 +60,12 @@ let toastTimer=0;
 let regionTimer=0;
 let saveStatus='';
 let mapRegion=0;
+let trackedStation='';
 let coopMessage='';
-let nearbyMode:'wifi'|'bluetooth'='wifi';
+let nearbyMode:'wifi'|'bluetooth'|'online'='wifi';
 let devices:{address:string;name:string}[]=[];
 const localMultiplayer=android;
-const displayedRegions=surveyChapters.map(index=>chapters[index].region);
+const displayedRegions=travelChapters(0).map(index=>chapters[index].region);
 
 const input=new Input(prefs,()=>!title&&!panel&&ready,code=>{
   if(!ready) return;
@@ -112,25 +113,32 @@ function announceRegion(){
 }
 function hud() {
   const chapter=chapters[progress.chapter];
-  text('chapter',tr('CHAPTER')+' '+String(progress.chapter+1).padStart(2,'0')+' / 08');
+  const route=campaignChapters(progress.chapter);
+  text('chapter',tr('CHAPTER')+' '+String(route.indexOf(progress.chapter)+1).padStart(2,'0')+' / '+String(route.length).padStart(2,'0'));
   text('mission-title',chapter.title);
   text('objective',progress.ending?'Expedition complete. Revisit districts from the world map.':chapter.hints[progress.step]);
   const charge=Math.round(player.battery/batteryCapacity(progress)*100);
   text('battery-value',charge+'%');el<HTMLMeterElement>('battery').value=charge;
-  const site=nearby(progress,player);
+  const site=nearby(progress,player,worldTime,[player,...others.values()]);
   const location=player.vehicle&&site?.verb!=='race'?null:site;
-  const verb=location?verbs[location.verb]:player.vehicle?'Exit cart':'';
+  const circuit=player.race&&challengeKinds[player.race.station]==='puzzle'&&atCheckpoint(player,player.race);
+  const release=!location&&player.cargo&&progress.chapter===10;
+  const verb=circuit?'Activate checkpoint':location?verbs[location.verb]:player.vehicle?'Exit cart':release?'Release grip':'';
   hide('prompt',!verb||Boolean(panel));
   text('action-key',keyLabel[prefs.interact]);
   text('action-label',verb);
-  text('action-name',location?.label??'RC Cart');
+  text('action-name',circuit?'Circuit Trial':release?'Reserve power cell':location?.label??'RC Cart');
   text('mission-step',progress.ending?'':(progress.step+1)+'/'+chapter.steps.length);
   text('touch-action',player.vehicle&&!location?'EXIT':location?location.verb==='pulse'?'PULSE':location.verb==='magnet'?'PULL':'ACT':'ACT');
   button('touch-action').disabled=!verb;
   hide('squad',!multiplayer);
   if(multiplayer) text('squad',room?(room instanceof NearbyRoom?'':tr('CODE')+' '+roomCode+' · ')+(1+[...others.values()].filter(p=>p.online).length)+'/4':'RECONNECTING…');
-  hide('race-hud',!player.race);
-  if(player.race) text('race-hud',(player.race.gate+1)+' / '+raceRoute(player.race.station).length+'   ·   '+player.race.time.toFixed(1)+' s');
+  const challenge=player.race??[...others.values()].find(unit=>unit.race?.mode==='relay')?.race;
+  hide('race-hud',!challenge);
+  if(challenge){
+    const label=challenge.mode==='relay'?(challenge.gate%2?'Squad gate':'Starter gate'):(allStations().find(site=>site.id===challenge.station)?.label??'Gate');
+    text('race-hud',tr(label)+' · '+(challenge.gate+1)+' / '+raceRoute(challenge.station).length+' · '+challenge.time.toFixed(1)+' s');
+  }
 }
 async function persist(manual=false) {
   if(multiplayer) return;
@@ -163,6 +171,7 @@ function start(expedition:Progress) {
     player=checkpointPlayer(progress);
     player.color=prefs.color;player.expression=prefs.expression;
     physics.setChapter(locationChapter(progress));
+    worldTime=physics.time;
     physics.reconcile(player);
   }
   title=false;
@@ -184,22 +193,26 @@ function toTitle(){
 function perform(action:Action){
   if(multiplayer){if(room) room.send('action',action);return;}
   const beforeChapter=locationChapter(progress), before=JSON.stringify(progress);
-  notify(act(progress,player,[player],action));
-  if(beforeChunk(beforeChapter)) physics.setChapter(locationChapter(progress));
+  notify(act(progress,player,[player],action,physics.time));
+  if(beforeChunk(beforeChapter)){physics.setChapter(locationChapter(progress));worldTime=physics.time;}
   if(before!==JSON.stringify(progress)) void persist();
   if(progress.ending&&action.kind==='choose') openPanel('ending');
   hud();
 }
 function beforeChunk(old:number){
   if(old===locationChapter(progress)) return false;
-  input.clear();input.orient();
+  input.clear();input.orient();trackedStation='';
   announceRegion();return true;
 }
 function interact(){
   if(title||panel||!ready)return;
-  const site=nearby(progress,player);
+  const site=nearby(progress,player,worldTime,[player,...others.values()]);
   if(player.vehicle&&site?.verb!=='race'){perform({id:'',kind:'exit'});return;}
-  if(!site) return;
+  if(player.race&&challengeKinds[player.race.station]==='puzzle'&&atCheckpoint(player,player.race)){perform({id:'circuit-trial',kind:'checkpoint'});return;}
+  if(!site){
+    if(player.cargo&&progress.chapter===10)perform({id:'rescue-cell',kind:'release'});
+    return;
+  }
   if(site.verb==='choose'&&goal(progress)===site.id&&!progress.ending){openPanel('choice');return;}
   perform({id:site.id,kind:site.verb});
 }
@@ -212,13 +225,21 @@ function mapMarkup() {
   const same=id===current,region=regions[id];
   const dots=same?stationsFor(locationChapter(progress)).filter(site=>!site.secret&&!progress.collected.includes(site.id)):[];
   const marker=(x:number,z:number,ours:boolean)=>'<circle cx="'+x+'" cy="'+z+'" r="'+(ours?.34:.29)+'" fill="'+(ours?'#e9ead6':'#94bda6')+'"><title>'+(ours?'Your unit':'Squad unit')+'</title></circle>';
-  const rects=regionSolids(id,same&&progress.activated.includes('base')).slice(4).map(({p,size})=>'<rect x="'+(p[0]-size[0]/2)+'" y="'+(p[2]-size[2]/2)+'" width="'+size[0]+'" height="'+size[2]+'" fill="#5b6255"/>').join('');
-  const pins=dots.map(site=>'<rect x="'+(site.p[0]-.24)+'" y="'+(site.p[2]-.24)+'" width=".48" height=".48" fill="'+(site.id===goal(progress)?'#f1bc78':'#7e8979')+'"><title>'+safe(site.label)+'</title></rect>').join('');
+  const localLab=same&&locationChapter(progress)===12;
+  const rects=[...regionSolids(id,same&&progress.activated.includes('base')).slice(4),...(localLab?[...labWalls,...(progress.activated.includes('lab-fuse')?[]:[labGate])]:[])].map(({p,size})=>'<rect x="'+(p[0]-size[0]/2)+'" y="'+(p[2]-size[2]/2)+'" width="'+size[0]+'" height="'+size[2]+'" fill="#5b6255"/>').join('');
+  const pins=dots.map(site=>{
+    const [x,,z]=stationPosition(progress,site.id,worldTime,[player,...others.values()])??site.p;
+    return '<circle cx="'+x+'" cy="'+z+'" r=".33" fill="'+(site.id===trackedStation?'#91d9c5':site.id===goal(progress)?'#f1bc78':'#7e8979')+'"><title>'+safe(tr(site.label))+'</title></circle>';
+  }).join('');
+  const activities=dots.filter(site=>site.verb==='race'||site.verb==='repair'||site.verb==='vehicle');
+  const tracking=same&&activities.length
+    ?'<div class="map-links"><button data-track="">'+safe(tr('Track objective'))+'</button>'+activities.map(site=>'<button data-track="'+site.id+'" aria-pressed="'+(site.id===trackedStation)+'">'+safe(tr(site.label))+'</button>').join('')+'</div>':'';
+
   return '<div class="map-links">'+displayedRegions.map((key,i)=>'<button data-map="'+i+'" aria-pressed="'+(i===mapRegion)+'">'+safe(regions[key].name.replace('The ',''))+'</button>').join('')+'</div>'
     +'<div class="map-wrap"><svg role="img" aria-label="'+safe(region.name)+' floor plan" viewBox="-19.4 -16 38.8 32"><rect x="'+floorBounds.left+'" y="'+floorBounds.back+'" width="'+(floorBounds.right-floorBounds.left)+'" height="'+(floorBounds.front-floorBounds.back)+'" fill="#27362a" stroke="#71806c" stroke-width=".1"/>'
     +'<path d="M-11 0h22M0-12v23M-11-6h22M-11 6h22" fill="none" stroke="#65735d" stroke-opacity=".38" stroke-width=".07" stroke-dasharray=".3 .25"/>'+rects+pins+
-    (same?marker(player.x,player.z,true)+[...others.values()].filter(p=>p.online).map(p=>marker(p.x,p.z,false)).join(''):'')+'</svg></div><p>'+safe(region.subtitle)+(same?' · Amber marks your current objective.':'')+'</p>'+
-    (progress.ending&&!same?'<button data-action="travel">Travel to '+safe(region.name.replace(/^The /,''))+'</button>':'');
+    (same?marker(player.x,player.z,true)+[...others.values()].filter(p=>p.online).map(p=>marker(p.x,p.z,false)).join(''):'')+'</svg></div><p>'+safe(tr(region.subtitle))+(same?' · '+tr('Amber marks your current objective.'):'')+'</p>'+
+    (progress.ending&&!same?'<button data-action="travel">Travel to '+safe(region.name.replace(/^The /,''))+'</button>':'')+tracking;
 }
 function renderPanel(){
   drawPanel();
@@ -232,9 +253,10 @@ function drawPanel(){
   const makeButton=(name:string,actName:string,primary=false)=>'<button '+(primary?'class="primary" ':'')+'data-action="'+actName+'">'+name+'</button>';
   const nav=(name:string,id:string)=>'<button data-panel="'+id+'">'+name+'</button>';
   if(panel==='multiplayer'){
-    if(localMultiplayer){
-      content.innerHTML='<div class="network-tabs"><button data-link="wifi" aria-pressed="'+(nearbyMode==='wifi')+'">Wi-Fi / hotspot</button>'+
-        '<button data-link="bluetooth" aria-pressed="'+(nearbyMode==='bluetooth')+'">Bluetooth</button></div>'+
+    const tabs='<div class="network-tabs network-tabs-v2">'+(['wifi','bluetooth','online'] as const).map((link,i)=>
+      '<button data-link="'+link+'" aria-pressed="'+(nearbyMode===link)+'">'+['Wi-Fi / hotspot','Bluetooth','Online'][i]+'</button>').join('')+'</div>';
+    if(localMultiplayer&&nearbyMode!=='online'){
+      content.innerHTML=tabs+
         (nearbyMode==='wifi'
           ?'<p>Connect both phones to the same Wi-Fi or hotspot. The host shares its room code from Pause.</p>'
           :'<p>Pair the phones in Android Bluetooth settings before joining. The host creates the room first.</p>')+
@@ -250,6 +272,7 @@ function drawPanel(){
       return;
     }
     content.replaceChildren(el<HTMLTemplateElement>('multiplayer-template').content.cloneNode(true));
+    if(localMultiplayer)content.insertAdjacentHTML('afterbegin',tabs);
     const address=el<HTMLInputElement>('server-address');
     address.value=localStorage.getItem('lu:server')||remoteDefault;
     address.addEventListener('input',()=>{
@@ -294,10 +317,10 @@ function drawPanel(){
   }
   if(panel==='map'){content.innerHTML=mapMarkup();return;}
   if(panel==='journal'){
-    const note=missionNotes[progress.chapter][progress.step];
+    const note=(v2Notes[progress.chapter]??missionNotes[progress.chapter])[progress.step];
 
     const found=Object.values(regions).flatMap(region=>region.stations).filter(site=>site.secret&&progress.collected.includes(site.id));
-    const chaptersList=chapters.map((chapter,i)=>'<li class="'+(i<progress.chapter||progress.ending?'journal-done':'')+'" aria-current="'+(i===progress.chapter&&!progress.ending)+'">'+safe(chapter.title)+'</li>').join('');
+    const chaptersList=campaignChapters(progress.chapter).map(i=>({i,chapter:chapters[i]})).map(({chapter,i})=>'<li class="'+(i<progress.chapter||progress.ending?'journal-done':'')+'" aria-current="'+(i===progress.chapter&&!progress.ending)+'">'+safe(chapter.title)+'</li>').join('');
     const archives=found.length?'<ul>'+found.map(site=>'<li>'+safe(site.text??site.label)+'</li>').join('')+'</ul>':'<p>Explore beyond the marked route to find archive logs.</p>';
     content.innerHTML='<ol>'+chaptersList+'</ol><p class="status-line">'+safe(progress.ending?finales[progress.ending].title:chapters[progress.chapter].hints[progress.step])+'</p>'+
       (progress.ending?makeButton('Read ending','ending'):'<p class="mission-detail">'+safe(tr(note))+'</p>')+'<strong>Archive logs '+found.length+' / 6</strong>'+archives;
@@ -308,7 +331,7 @@ function drawPanel(){
     content.innerHTML='<div class="metrics"><div class="metric">'+progress.scrap+' SCRAP</div><div class="metric">'+progress.upgrades+'/3 UPGRADES</div></div>'+
       '<p><strong>Magnet</strong> moves metal cores and weights. <strong>Pulse</strong> powers circuits. Fabricators and repair terminals spend scrap.</p>'+(player.cargo?'<p>Carrying a spare battery.</p>':'')+''+
       '<div class="panel-row">'+nav('Customize robot','customize')+'</div><strong>Race times</strong>'+
-      (scores.length?'<ul>'+scores.map(([key,time])=>'<li>'+safe((Object.values(regions).flatMap(r=>r.stations).find(site=>key.startsWith(site.id+'-'))?.label??'Circuit')+' / '+key.split('-').at(-1))+' · '+time!.toFixed(2)+' s</li>').join('')+'</ul>':'<p>Find a race flag to set a time.</p>');
+      (scores.length?'<ul>'+scores.map(([key,time])=>'<li>'+safe((allStations().find(site=>key.startsWith(site.id+'-'))?.label??'Circuit')+' / '+key.split('-').at(-1))+' · '+time!.toFixed(2)+' s</li>').join('')+'</ul>':'<p>Find a race flag to set a time.</p>');
     return;
   }
   if(panel==='emotes'){content.innerHTML='<p>Send a preset signal or change your robot’s pose.</p><div class="panel-row">'+emotes.map((signal,i)=>makeButton(signal,'signal-'+i)).join('')+'</div>';return;}
@@ -379,6 +402,7 @@ function setRoom(active:Room|NearbyRoom,address:string,generation:number){
       Object.assign(player,own,pos,snap?{}:local);
       if(snap) physics.reconcile(player);
     }
+    physics.time=frame.time;
     if(!oldEnding&&progress.ending) openPanel('ending');
     hud();
   });
@@ -400,7 +424,6 @@ function setRoom(active:Room|NearbyRoom,address:string,generation:number){
   appearance();
 }
 async function retry(address:string,token:string,generation:number){
-  if(android)return;
   for(let attempt=0;attempt<7&&rejoinGeneration===generation;attempt++){
     await new Promise<void>(resolve=>window.setTimeout(resolve,1000+attempt*480));
     if(rejoinGeneration!==generation)return;
@@ -417,7 +440,7 @@ async function retry(address:string,token:string,generation:number){
   openPanel('multiplayer');connectionStatus('The reconnect window expired. Join with your room code or resume the saved expedition.');
 }
 async function connectNearby(host:boolean){
-  if(connecting||!ready)return;
+  if(connecting||!ready||nearbyMode==='online')return;
   const address=host?'':nearbyMode==='wifi'?el<HTMLInputElement>('nearby-code').value.trim():el<HTMLSelectElement>('nearby-device').value;
   if(!host&&nearbyMode==='wifi'&&!/^\d{1,3}(\.\d{1,3}){3}:\d{1,5}\/\d{6}$/.test(address)){
     connectionStatus('nearby-code');return;
@@ -443,7 +466,7 @@ window.addEventListener('little-units-nearby',event=>{
   if(value.kind==='error'&&value.ticket===-1)connectionStatus(value.value);
 });
 async function connect(kind:'host'|'join'|'resume-room'|'reconnect'){
-  if(android||connecting||!ready)return;
+  if(connecting||!ready)return;
   audioOn(prefs.volume);
   let address=el<HTMLInputElement>('server-address').value.trim().replace(/\/$/,'')||remoteDefault;
   let token='';
@@ -477,10 +500,11 @@ async function connect(kind:'host'|'join'|'resume-room'|'reconnect'){
 document.addEventListener('click',event=>{
   const target=(event.target as Element).closest<HTMLButtonElement>('button');
   if(!target||target.disabled)return;
-  if(target.dataset.link==='wifi'||target.dataset.link==='bluetooth'){
+  if(target.dataset.link==='wifi'||target.dataset.link==='bluetooth'||target.dataset.link==='online'){
     if(connecting)return;
     nearbyMode=target.dataset.link;coopMessage='';renderPanel();return;
   }
+  if(target.dataset.track!==undefined){trackedStation=target.dataset.track;closePanel();return;}
   if(target.dataset.map!==undefined){mapRegion=Number(target.dataset.map);renderPanel();return;}
   const panelName=target.dataset.panel;
   if(panelName){audioOn(prefs.volume);cue('select');openPanel(panelName);return;}
@@ -508,9 +532,9 @@ document.addEventListener('click',event=>{
   if(name==='nearby-host'||name==='nearby-join'){void connectNearby(name==='nearby-host');return;}
   if(name==='nearby-scan'){window.LittleUnitsNearby?.paired();return;}
   if(name==='host'||name==='resume-room'||name==='reconnect'){void connect(name);return;}
-  if(name==='travel'){closePanel();perform({id:String(surveyChapters[mapRegion]),kind:'travel'});return;}
+  if(name==='travel'){closePanel();perform({id:String(travelChapters(progress.chapter)[mapRegion]),kind:'travel'});return;}
   if(name==='ending'){openPanel('ending');return;}
-  if(name==='connect-choice'||name==='free-choice'){closePanel();perform({id:'decision',kind:'choose',choice:name==='connect-choice'?'connect':'free'});return;}
+  if(name==='connect-choice'||name==='free-choice'){closePanel();perform({id:goal(progress),kind:'choose',choice:name==='connect-choice'?'connect':'free'});return;}
   if(name.startsWith('signal-')){closePanel();perform({id:emotes[Number(name.slice(7))],kind:'emote'});}
 });
 el('panel-content').addEventListener('input',event=>{
@@ -556,7 +580,7 @@ function frame(now:number){
         const wasGrounded=player.grounded;
         const jumped=current.jump||pendingJump;
         pendingJump=false;
-        const result=physics.move(player,{...current,jump:jumped},progress);
+        const result=physics.move(player,cooperativeDrive(progress,player,[player,...others.values()],{...current,jump:jumped}),progress);
         if(jumped&&wasGrounded&&!player.grounded) cue('jump');
         if(result&&!multiplayer)notify(result);
         if(!multiplayer){
@@ -573,7 +597,7 @@ function frame(now:number){
   if(draw===null)return;
   if(!title) hud();
   if(panel==='settings') text('fps-current',renderClock.actual?renderClock.actual+' FPS':'—');
-  view.render(draw,title?now/1000:worldTime+(multiplayer?Math.min(.11,Math.max(0,now-networkFrameAt)/1000):0),progress,player,others,input.radius,input.rotation,input.pitch,title,prefs.fps);
+  view.render(draw,title?now/1000:worldTime+(multiplayer?Math.min(.11,Math.max(0,now-networkFrameAt)/1000):0),progress,player,others,input.radius,input.rotation,input.pitch,title,prefs.fps,trackedStation);
 }
 async function boot(){
   document.body.classList.toggle('left-hand',prefs.leftHand);

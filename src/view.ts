@@ -1,11 +1,11 @@
-import { floorBounds, regionSolids } from '../shared/layout.js';
+import { floorBounds, labGate, labWalls, regionSolids } from '../shared/layout.js';
 import * as T from 'three';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { chapters, raceRoute, regions, stationsFor } from '../shared/campaign.js';
+import { challengeKinds, chapters, raceRoute, regions, stationsFor } from '../shared/campaign.js';
 import type { RegionId, Station } from '../shared/campaign.js';
 import { goal, locationChapter, newPlayer, stationPosition } from '../shared/rules.js';
 import type { Player, Progress } from '../shared/rules.js';
@@ -30,6 +30,8 @@ export class View {
   private stations=new Map<string,{obj:T.Object3D;site:Station}>();
   private npcs:Robot[]=[];
   private others=new Map<string,Robot>();
+  private avatarPool:Robot[]=[];
+  private sharedCell=makeStation({id:'team-cell',label:'',p:[0,0,0],verb:'carry'},0xf2bc78);
   private leader=new Robot();
   private menuPlayer={...newPlayer(),x:1.88,z:4.1,yaw:.2};
   private region:RegionId|null=null;
@@ -46,6 +48,8 @@ export class View {
   private cameraHit=new T.Vector3();
   private obstacles:T.Box3[]=[];
   private shelterBuilt=false;
+  private labOpen=false;
+  private activeSceneChapter=-1;
   private active=new Set<string>();
   private empty=new Set<string>();
   private lastActive:string[]=[];
@@ -67,7 +71,7 @@ export class View {
     this.key.shadow.camera.near=.5;this.key.shadow.camera.far=33;
     this.key.shadow.normalBias=.065;this.key.shadow.bias=-.00024;this.key.shadow.radius=3;
     this.fill.position.set(7,5,-10);
-    this.scene.add(this.key,this.fill,this.hemisphere,this.key.target,this.stationRoot,this.leader.root,this.raceRing,this.stationPin);
+    this.scene.add(this.key,this.fill,this.hemisphere,this.key.target,this.stationRoot,this.leader.root,this.raceRing,this.stationPin,this.sharedCell);
     const dustGeometry=new T.BufferGeometry();
     const coords=new Float32Array(100*3);
     for(let i=0;i<100;i++) coords.set([Math.sin(i*19.9)*12,(i*2.27)%6,Math.cos(i*14.04)*13],i*3);
@@ -117,9 +121,11 @@ export class View {
     const regionId=chapters[chapter].region;
     if(this.region===regionId&&this.chapter===chapter) return;
     const region=regions[regionId];
-    if(this.region!==regionId||!this.piece) {
+    if(this.region!==regionId||!this.piece||(chapter===12)!==(this.activeSceneChapter===12)) {
       if(this.piece) dropScenery(this.piece.stage);
-      this.piece=makeScenery(regionId,this.quality);
+      this.activeSceneChapter=chapter;
+      this.labOpen=false;
+      this.piece=makeScenery(regionId,this.quality,chapter);
       this.scene.add(this.piece.stage);
       this.scene.background=new T.Color(region.fog).lerp(new T.Color(region.tint),.12);
       this.scene.fog=new T.FogExp2(region.fog,regionId==='garden'?.049:.037);
@@ -150,27 +156,53 @@ export class View {
   }
   private refreshObstacles(region:RegionId,built:boolean) {
     this.shelterBuilt=built;
-    this.obstacles=regionSolids(region,built).map(({p,size,yaw})=>{
+    this.obstacles=[...regionSolids(region,built),...(this.activeSceneChapter===12?[...labWalls,...(this.labOpen?[]:[labGate])]:[])].map(({p,size,yaw})=>{
       const bounds=new T.Box3().setFromCenterAndSize(new T.Vector3(),new T.Vector3(...size));
       return bounds.applyMatrix4(new T.Matrix4().makeRotationY(yaw??0).setPosition(...p));
     });
   }
-  render(dt:number,time:number,progress:Progress,player:Player,others:Map<string,Player>,radius:number,rotation:number,pitch:number,title:boolean,frameLimit:number) {
+  private groundOffsets(player:Player):readonly number[] {
+    if(!player.grounded||player.vehicle)return [0,0];
+    const cos=Math.cos(player.yaw),sin=Math.sin(player.yaw);
+    return [-.16,.16].map(side=>{
+      const x=player.x+cos*side,z=player.z-sin*side;
+      let top=0;
+      for(const bound of this.obstacles) if(bound.max.y<=player.y+.19&&x>=bound.min.x&&x<=bound.max.x&&z>=bound.min.z&&z<=bound.max.z)top=Math.max(top,bound.max.y);
+      return T.MathUtils.clamp(top-player.y,-.13,.13);
+    });
+  }
+  render(dt:number,time:number,progress:Progress,player:Player,others:Map<string,Player>,radius:number,rotation:number,pitch:number,title:boolean,frameLimit:number,trackedStation='') {
     this.load(title?0:locationChapter(progress),title);
     const built=this.region==='underground'&&progress.activated.includes('base');
-    if(this.region&&built!==this.shelterBuilt) this.refreshObstacles(this.region,built);
+    const open=progress.activated.includes('lab-fuse');
+    if(this.region&&(built!==this.shelterBuilt||open!==this.labOpen)){
+      this.labOpen=open;this.refreshObstacles(this.region,built);
+    }
     const hero=title?this.menuPlayer:player;
+    const units=[player,...others.values()];
+    const carriers=!title&&locationChapter(progress)===10?units.filter(unit=>unit.online&&unit.cargo):[];
+    this.sharedCell.visible=carriers.length===2;
+    if(carriers.length===2) {
+      const [a,b]=carriers;
+      const center=this.point.set((a.x+b.x)/2,(a.y+b.y)/2+.32,(a.z+b.z)/2);
+      this.sharedCell.position.lerp(center,1-Math.exp(-dt*16));
+      this.sharedCell.rotation.y=Math.atan2(b.x-a.x,b.z-a.z);
+    }
     if(title) this.menuPlayer.yaw=.20+Math.sin(time*.47)*.16;
-    this.leader.update(hero,dt,false,title);
-    for(const [id,avatar] of this.others) if(!others.has(id)||title){avatar.dispose();this.others.delete(id);}
+    const targetAim=hero.actionTime>0&&!title?stationPosition(progress,goal(progress),time,units):undefined;
+    this.leader.update(hero,dt,false,title,targetAim?Math.atan2(targetAim[0]-hero.x,targetAim[2]-hero.z):undefined,this.groundOffsets(hero),carriers.length===2&&hero.cargo);
+    for(const [id,avatar] of this.others) if(!others.has(id)||title){
+      this.others.delete(id);avatar.root.removeFromParent();
+      if(this.avatarPool.length<3)this.avatarPool.push(avatar);else avatar.dispose();
+    }
     if(!title) for(const [id,p] of others) {
       let avatar=this.others.get(id);
       if(!avatar){
-        avatar=new Robot(2.1+this.others.size*.4);this.others.set(id,avatar);
+        avatar=this.avatarPool.pop()??new Robot(2.1+this.others.size*.4);this.others.set(id,avatar);
         avatar.root.position.set(p.x,p.y,p.z);this.scene.add(avatar.root);
       }
       avatar.root.visible=p.online;
-      avatar.update(p,dt,true);
+      avatar.update(p,dt,true,false,undefined,this.groundOffsets(p),carriers.length===2&&p.cargo);
     }
     if(this.lastActive!==progress.activated||this.active.size!==progress.activated.length) {
       this.lastActive=progress.activated;
@@ -179,30 +211,46 @@ export class View {
     this.piece?.animate(time,title?this.empty:this.active);
     let npcIndex=0;
     for(const {obj,site} of this.stations.values()){
-      const [x,y,z]=!title?stationPosition(progress,site.id)??site.p:site.p;
-      obj.position.x=T.MathUtils.lerp(obj.position.x,x,1-Math.exp(-dt*5));
-      obj.position.z=T.MathUtils.lerp(obj.position.z,z,1-Math.exp(-dt*5));
-      obj.position.y=y+(site.verb==='collect'?Math.sin(time*2.8+x)*.085+.09:0);
+      const [x,y,z]=!title?stationPosition(progress,site.id,time,units)??site.p:site.p;
+      if(site.verb!=='talk'){
+        obj.position.x=T.MathUtils.lerp(obj.position.x,x,1-Math.exp(-dt*5));
+        obj.position.z=T.MathUtils.lerp(obj.position.z,z,1-Math.exp(-dt*5));
+        obj.position.y=y+(site.verb==='collect'?Math.sin(time*2.8+x)*.085+.09:0);
+      }
       obj.visible=(!(site.secret||site.verb==='talk')||!title)&&!(progress.collected.includes(site.id)&&!title)
         && !(site.verb==='carry'&&!title&&(progress.activated.includes(site.id)||player.cargo||[...others.values()].some(p=>p.cargo)))
         && !(site.verb==='vehicle'&&!title&&(player.vehicle||[...others.values()].some(p=>p.vehicle)));
       if(site.verb==='collect') obj.rotation.y=time*.8;
       if(site.verb==='talk'){
         const npc=this.npcs[npcIndex++];
-        const dx=player.x-x,dz=player.z-z;
-        const avatar={...newPlayer(),x,y,z,color:site.id==='echo'?2:1,yaw:!title&&Math.hypot(dx,dz)<4?Math.atan2(dx,dz):.18};
-        npc.update(avatar,dt,false);
+        const viewer=units.reduce((closest,unit)=>Math.hypot(unit.x-x,unit.z-z)<Math.hypot(closest.x-x,closest.z-z)?unit:closest,player);
+        const dx=viewer.x-x,dz=viewer.z-z,close=Math.hypot(dx,dz)<3.4;
+        const asleep=site.id==='rescue-fin'&&!progress.activated.includes('rescue-dock');
+        const dest=asleep?site.p:[x,y,z];
+        const vx=dest[0]-obj.position.x,vz=dest[2]-obj.position.z;
+        const speed=Math.min(2.3,Math.hypot(vx,vz)/Math.max(.015,dt));
+        const assisted=site.id==='blackout-assist'&&progress.activated.includes('blackout-assist');
+        const avatar={...newPlayer(),x:dest[0],y:dest[1],z:dest[2],color:assisted||site.id==='echo'?2:1,
+          yaw:speed>.13?Math.atan2(vx,vz):close?Math.atan2(dx,dz):.18,
+          speed,motion:speed>.13?'walk':'idle',expression:asleep?6:close?1:0,
+          action:asleep?'rest':close&&viewer.action==='Wave'?'Wave':'',actionTime:asleep||close?1:0};
+        npc.update(avatar,dt,true,false,close?Math.atan2(dx,dz):undefined);
       }
     }
-    const target=stationPosition(progress,goal(progress));
-    this.stationPin.visible=!title&&!progress.ending&&Boolean(target);
+    const markerSite=trackedStation||goal(progress);
+    const target=stationPosition(progress,markerSite,time,units);
+    this.stationPin.visible=!title&&(!progress.ending||Boolean(trackedStation))&&Boolean(target);
+    this.stationPin.material.color.setHex(trackedStation?0x99d5c1:0xffd39a);
     if(target) {
       this.stationPin.position.set(target[0],target[1]+1.95+Math.sin(time*3)*.11,target[2]);
       this.stationPin.rotation.y=time*1.1;
     }
-    this.raceRing.visible=!title&&Boolean(player.race);
-    if(player.race){
-      const gate=raceRoute(player.race.station)[player.race.gate];
+    const race=player.race??units.find(unit=>unit.race?.mode==='relay')?.race;
+    this.raceRing.visible=!title&&Boolean(race);
+    if(race){
+      const gate=raceRoute(race.station)[race.gate];
+      const challenge=challengeKinds[race.station];
+      this.raceRing.material.color.setHex(challenge==='puzzle'?0x99d5c1:challenge==='collect'?0xe8d0a3:0xffc578);
       this.raceRing.position.set(gate[0],gate[1]+1,gate[2]);
       this.raceRing.rotation.y=time*.22;
     }

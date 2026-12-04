@@ -53,3 +53,10 @@ export function regionSolids(id:RegionId,built=false):Solid[] {
   return [...boundaries,doorway,...siteSolids[id],...furniture[id].map(item=>item.shape),
     ...(id==='underground'&&built?shelterSolids:[])];
 }
+
+export const labGate=block(10.8,1.8,4.5,.42,3.6,2.9);
+export const labWalls=[
+  block(10.8,2.1,1.85,.48,4.2,2.4),block(10.8,2.1,8.2,.48,4.2,4.4),
+  block(14.8,2.1,.68,8.1,4.2,.48),block(14.8,2.1,10.45,8.1,4.2,.48),
+  block(16.9,.73,1.95,2,1.46,1.45),block(17.2,.63,8.75,1.9,1.26,1.45),
+];

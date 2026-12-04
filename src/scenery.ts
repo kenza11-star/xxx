@@ -1,4 +1,4 @@
-import { boundaries, furniture, shelterOrigin, shelterParts } from '../shared/layout.js';
+import { boundaries, furniture, labGate, labWalls, shelterOrigin, shelterParts } from '../shared/layout.js';
 import * as T from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { regions } from '../shared/campaign.js';
@@ -30,7 +30,7 @@ const permanent=new Set<T.Material>([ink,iron,zinc,rust,gold,copper,cream,wine,b
 const pan=mat(0xd2c9ad,.51,.35);
 permanent.add(pan);
 const textureLoader=new T.TextureLoader();
-type Surface={map:T.Texture;normalMap:T.Texture;roughnessMap:T.Texture;aoMap?:T.Texture};
+type Surface={map:T.Texture;normalMap:T.Texture;roughnessMap:T.Texture;aoMap?:T.Texture;metalnessMap?:T.Texture};
 const surfaces=new Map<string,Surface>();
 function surface(key:string):Surface {
   const existing=surfaces.get(key);
@@ -44,7 +44,8 @@ function surface(key:string):Surface {
   };
   const result:Surface={map:get('diff'),normalMap:get('nor_gl'),roughnessMap:get('rough')};
   result.map.colorSpace=T.SRGBColorSpace;
-  if(key==='wood') {result.aoMap=get('ao');result.aoMap.channel=0;}
+  result.aoMap=get('ao');result.aoMap.channel=0;
+  if(key==='metal')result.metalnessMap=get('metal');
   surfaces.set(key,result);
   return result;
 }
@@ -168,14 +169,29 @@ export function contactMaterial() {
   permanent.add(softContact);
   return softContact;
 }
+function bakeFloorLight(id:RegionId) {
+  const canvas=document.createElement('canvas');
+  canvas.width=canvas.height=128;
+  const ctx=canvas.getContext('2d')!;
+  ctx.fillStyle='#111419';ctx.fillRect(0,0,128,128);
+  const tint=new T.Color(regions[id].tint).lerp(new T.Color(0xffffff),.55).getHexString();
+  for(const [x,y,radius] of [[43,50,37],[76,72,29],[101,49,id==='underground'?20:31]]){
+    const light=ctx.createRadialGradient(x,y,1,x,y,radius);
+    light.addColorStop(0,'#'+tint+'a0');light.addColorStop(1,'#'+tint+'00');
+    ctx.fillStyle=light;ctx.fillRect(x-radius,y-radius,radius*2,radius*2);
+  }
+  const baked=new T.CanvasTexture(canvas);
+  baked.colorSpace=T.SRGBColorSpace;
+  return baked;
+}
 export interface SetPiece {stage:T.Group; animate:(time:number,active:ReadonlySet<string>)=>void}
-export function makeScenery(id:RegionId,quality:number):SetPiece {
+export function makeScenery(id:RegionId,quality:number,chapter:number):SetPiece {
   const region=regions[id];
   const stage=new T.Group();
   const animators:((time:number,active:ReadonlySet<string>)=>void)[]=[];
   const textureKey={workshop:'concrete',bedroom:'wood',kitchen:'metal',garden:'soil',underground:'concrete',digital:'metal'}[id];
   const ground=new T.MeshStandardMaterial({
-    color:region.ground,roughness:.94,metalness:id==='digital'?.47:.06,
+    color:region.ground,roughness:.94,lightMap:bakeFloorLight(id),lightMapIntensity:.42,aoMapIntensity:quality===0?.6:.86,metalness:id==='digital'?.47:.06,
     ...surface(textureKey),normalScale:new T.Vector2(.72,.72),
   });
   const floor=mesh(stage,new T.PlaneGeometry(48,54),ground,0,-.026,-2);
@@ -470,7 +486,7 @@ export function makeScenery(id:RegionId,quality:number):SetPiece {
     b(guardian,glow,0,.53,.461,1.1,.09,.06,true);
     for(const x of [-.76,.76]) b(guardian,black,x,.19,0,.3,.29,1.08,true);
     animators.push((time,active)=>{
-      guardian.visible=!active.has('terminal');
+      guardian.visible=chapter!==12&&!active.has('terminal')&&!active.has('rescue-dock');
       guardian.position.set(...surveyorPosition(time));
       guardian.position.y=.02;
       guardian.rotation.y=Math.atan2(Math.cos(time*.95)*4.3,-Math.sin(time*.95)*2.1);
@@ -482,6 +498,40 @@ export function makeScenery(id:RegionId,quality:number):SetPiece {
     b(shelter,teal,0,2.51,1.32,2.41,.11,.08,true);
     label(shelter,'RELAY SHELTER','UNIT FABRICATED',0,2.72,1.34,2.38,.38);
     animators.push((_time,active)=>{shelter.visible=active.has('base');});
+  }
+  if(chapter===12){
+    const lab=group(stage);
+    const panels=new T.MeshStandardMaterial({color:0x9a9b89,roughness:.71,metalness:.32, ...surface('metal')});
+    for(const {p,size} of labWalls){
+      b(lab,panels,...p,...size,true);
+      b(lab,iron,p[0],.21,p[2],size[0]+.04,.22,size[2]+.05,true);
+    }
+    const leaf=b(lab,iron,...labGate.p,...labGate.size,true);
+    const frame=group(lab,10.8,0,4.5,Math.PI/2);
+    b(frame,ink,0,3.67,0,3.3,.36,.62,true);
+    for(const x of [-1.58,1.58]){
+      b(frame,zinc,x,1.78,0,.19,3.62,.63,true);
+      b(frame,glow,x,2.7,.34,.07,.43,.032);
+    }
+    label(frame,'SIGNAL LAB','AUTHORIZED SERVICE ACCESS',0,3.69,.325,2.65,.48);
+    const desk=group(lab,16.9,0,1.95);
+    for(let i=0;i<3;i++) {
+      const display=group(desk,(i-1)*.61,1.74,.07,Math.PI);
+      b(display,ink,0,0,0,.56,.52,.15,true);
+      label(display,['19 kHz','RX','LOOP'][i],'UNIT ZERO',0,0,.081,.45,.22,'#3a4d4c');
+    }
+    const antenna=group(lab,17.2,0,8.75);
+    c(antenna,zinc,0,2.12,0,.19,2.05);
+    for(let i=0;i<4;i++) {
+      const coil=mesh(antenna,ring,i%2?copper:blue,0,1.45+.26*i,0,1.1-.18*i,1.1-.18*i,.6);
+      coil.rotation.x=Math.PI/2;
+    }
+    const aperture=mesh(lab,ring,teal,14.9,2.7,4.1,.85,.85,.6);
+    aperture.rotation.y=.4;
+    animators.push((time,active)=>{
+      leaf.visible=!active.has('lab-fuse');
+      aperture.rotation.z=time*.31;
+    });
   }
   if(id==='digital'){
     doorway(stage,-12.05,'NETWORK EXIT','DISCONNECT / SAFE MODE',blue);
@@ -561,6 +611,8 @@ export function dropScenery(root:T.Object3D) {
       if(!permanent.has(material)&&!disposedMaterials.has(material)) {
         const map=(material as T.MeshBasicMaterial).map;
         if(map instanceof T.CanvasTexture) map.dispose();
+        const lightMap=(material as T.MeshStandardMaterial).lightMap;
+        if(lightMap instanceof T.CanvasTexture) lightMap.dispose();
         disposedMaterials.add(material);
         material.dispose();
       }

@@ -25,7 +25,8 @@ export class Robot {
   private age=0;
   private drive=0;
   private gaitSpeed=0;
-  private offsets={headX:0,headZ:0,torso:0,body:0};
+  private soles=[0,0];
+  private offsets={headX:0,headZ:0,headY:0,body:0};
   private material:T.MeshStandardMaterial;
   private cartMaterials:T.Material[]=[];
   private cartGeometries:T.BufferGeometry[]=[];
@@ -61,7 +62,7 @@ export class Robot {
       cart(new T.CylinderGeometry(.145,.145,.29,8),0x9c896d,x,.26,z).rotation.z=Math.PI/2;
     }
   }
-  update(p:Player,dt:number,interpolate=false,title=false) {
+  update(p:Player,dt:number,interpolate=false,title=false,lookYaw?:number,soleOffsets:readonly number[]=[0,0],sharedCargo=false) {
     this.age+=dt;
     const blend=1-Math.exp(-dt*11);
     const correction=interpolate?1-Math.exp(-dt*13):1;
@@ -89,13 +90,16 @@ export class Robot {
     const airborne=p.grounded?0:p.motion==='jump'?1:.68;
     this.shadow.visible=p.grounded&&!p.vehicle;
     this.chassis.visible=p.vehicle;
-    this.cargo.visible=p.cargo;
+    this.cargo.visible=p.cargo&&!sharedCargo;
     this.offsets.body=ease(this.offsets.body,(p.vehicle?.44:0)-(rest?.16:0)-(land?.08:0),blend);
     this.model.position.y=this.offsets.body+(.5-.5*Math.cos(this.phase*2))*energy*.052;
     this.bob.rotation.x=ease(this.bob.rotation.x,moving?.075+energy*.09:0,blend);
     this.bob.rotation.z=ease(this.bob.rotation.z,moving?stride*energy*.07:0,blend);
     this.offsets.headX=ease(this.offsets.headX,rest?.38:using?.13:moving?-.08:0,blend);
     this.offsets.headZ=ease(this.offsets.headZ,title?Math.sin(this.age*.64)*.07:Math.cos(this.phase)*energy*.043,blend);
+    const relative=lookYaw===undefined?0:Math.atan2(Math.sin(lookYaw-this.root.rotation.y),Math.cos(lookYaw-this.root.rotation.y));
+    this.offsets.headY=ease(this.offsets.headY,Math.max(-.53,Math.min(.53,relative)),blend);
+    this.head.rotateY(this.offsets.headY);
     this.head.rotateX(this.offsets.headX);
     this.head.rotateZ(this.offsets.headZ);
     for(let i=0;i<2;i++){
@@ -103,7 +107,8 @@ export class Robot {
       const leg=this.legs[i],arm=this.arms[i];
       leg.rotation.x=ease(leg.rotation.x,side*stride*energy+(i===0?-.46:.3)*airborne+(rest?-.71:0),blend);
       const swingHeight=Math.max(0,side*Math.cos(this.phase))*energy;
-      leg.position.y=.37+Math.abs(leg.rotation.x)*.027+swingHeight*swingHeight*.19;
+      this.soles[i]=ease(this.soles[i],p.grounded&&!p.vehicle?soleOffsets[i]:0,blend);
+      leg.position.y=.37+Math.abs(leg.rotation.x)*.027+swingHeight*swingHeight*.19+this.soles[i]/.69;
       leg.position.z=-side*stride*energy*.095;
       const swing=-side*stride*energy*.57-airborne*.33-(using||p.cargo?.65:0)-(climb?.8:0);
       arm.rotation.x=ease(arm.rotation.x,waving&&i===1?-2.25+Math.sin(this.age*17)*.31:swing,blend);

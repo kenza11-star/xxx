@@ -2,7 +2,7 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { chapters, finales, raceRoute, stationsFor } from '../shared/campaign.js';
 import type { Point } from '../shared/campaign.js';
-import { act, cleanDrive, distance, goal, loadProgress, neutral, newPlayer, newProgress, tickRace } from '../shared/rules.js';
+import { act, cleanDrive, distance, goal, loadProgress, neutral, newPlayer, newProgress, stationPosition, tickRace } from '../shared/rules.js';
 import type { Drive, Progress } from '../shared/rules.js';
 import { fixedStep, initPhysics, Physics } from '../shared/physics.js';
 
@@ -10,11 +10,11 @@ before(async()=>{await initPhysics();});
 const physics=new Set<Physics>();
 after(()=>{for(const world of physics)world.dispose();});
 
-function expedition() {
+function expedition(version:1|2=1) {
   const world=new Physics();
   physics.add(world);
-  const progress=newProgress(),player=newPlayer();
-  world.setChapter(0);
+  const progress=newProgress(version),player=newPlayer();
+  world.setChapter(progress.chapter);
   const step=(motion:Drive)=>{
     world.move(player,motion,progress);
     world.step();
@@ -32,9 +32,10 @@ function expedition() {
   const use=(id:string,choice?:string)=>{
     const site=stationsFor(progress.chapter).find(site=>site.id===id)!;
     assert.ok(site);
-    assert.ok(distance(player,site.p)<2.1,id+' was unreachable: '+distance(player,site.p));
+    const position=stationPosition(progress,id,world.time,[player])!;
+    assert.ok(distance(player,position)<2.1,id+' was unreachable: '+distance(player,position));
     const chapter=progress.chapter;
-    const result=act(progress,player,[player],{id,kind:site.verb,choice});
+    const result=act(progress,player,[player],{id,kind:site.verb,choice},world.time);
     if(progress.chapter!==chapter) world.setChapter(progress.chapter);
     return result;
   };
@@ -43,7 +44,7 @@ function expedition() {
     walk(x??site.p[0],z??site.p[2]);
     use(id);
   };
-  return {world,progress,player,walk,wait,use,at};
+  return {world,progress,player,walk,wait,use,at,step};
 }
 test('completes the eight-chapter solo route using real movement and jumps',()=>{
   const {progress,player,walk,wait,use,at}=expedition();
@@ -128,7 +129,7 @@ test('races require the ordered gates and store the quickest times separately',(
 });
 test('authority rejects invalid input and interactions and preserves consistent saves',()=>{
   assert.deepEqual(cleanDrive({x:Infinity,z:-4,jump:1,sprint:true}),{x:0,z:-1,jump:false,sprint:true});
-  const p=newProgress(), player=newPlayer();
+  const p=newProgress(1), player=newPlayer();
   assert.match(act(p,player,[player],{id:'breaker',kind:'pulse'}),/closer/);
   assert.equal(goal(p),chapters[0].steps[0]);
   const malformed=loadProgress({chapter:-8,step:97,scrap:-1,collected:['foo','foo',null],ending:'free',records:{'b-race-cart':-3}});
@@ -139,7 +140,7 @@ test('authority rejects invalid input and interactions and preserves consistent 
 });
 
 test('cargo, pushing, and post-campaign travel preserve shared progress',()=>{
-  const p=newProgress(), player={...newPlayer(),x:4.8,z:6.3};
+  const p=newProgress(1), player={...newPlayer(),x:4.8,z:6.3};
   act(p,player,[player],{id:'w-push',kind:'push'});
   assert.equal(p.scrap,2);
   player.x=-5.4;player.z=2.6;
@@ -171,4 +172,37 @@ test('expands the usable workshop and gives the fabricated shelter real collisio
   const sideward={x:1,z:0,jump:false,sprint:false};
   for(let i=0;i<36;i++){world.move(player,sideward,progress);world.step();}
   assert.ok(player.x<7,'the robot does not pass through the support post');
+});
+
+test('plays V2 physically from workshop to the hidden lab using solo assistance',()=>{
+  const {progress,player,walk,wait,use,at,step}=expedition(2);
+  wait(2);
+  at('pip');at('core');at('breaker');at('hatch');
+  assert.equal(progress.chapter,9);
+  at('kettle');at('blackout-assist',4.5,5.3);
+  walk(2,-2);wait(150);use('blackout-plate');at('blackout-exit');
+  assert.equal(progress.chapter,10);
+  at('rescue-ash');at('rescue-cell');at('rescue-dock');
+  at('rescue-fin',.52,-2.5);
+  walk(.5,-7);walk(.5,-10);at('rescue-exit');
+  assert.equal(progress.chapter,11);
+  at('fern');walk(-2.4,3.65);
+  walk(-2.4,1.8,true);wait(24);
+  walk(-2.4,-.14,true);wait(24);
+  walk(-2.4,-2.5,true);wait(24);
+  assert.ok(player.y>1.5);
+  use('gauge');
+  walk(-2.4,-5.5);at('garden-lock');at('garden-exit');
+  assert.equal(progress.chapter,12);
+  at('lab-beacon');
+  walk(9.4,4.5);
+  for(let i=0;i<20;i++)step({x:1,z:0,jump:false,sprint:false});
+  assert.ok(player.x<10.4,'the unopened laboratory is physically blocked');
+  at('lab-fuse',8.4,3);
+  walk(9.5,4.5);walk(12.9,4.5);
+  at('lab-npc',13.2,6.6);
+  walk(15,4.3);use('lab-final','connect');
+  assert.equal(progress.ending,'connect');
+  assert.ok(progress.activated.includes('rescue-dock'));
+  assert.equal(loadProgress(progress).chapter,12);
 });

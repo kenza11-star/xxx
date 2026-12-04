@@ -1,7 +1,7 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import { chapters, regions, spawn, stationsFor } from './campaign.js';
 import type { Point } from './campaign.js';
-import { ground, regionSolids, shelterOrigin, shelterSolids } from './layout.js';
+import { ground, labGate, labWalls, regionSolids, shelterOrigin, shelterSolids } from './layout.js';
 import type { Solid } from './layout.js';
 import { batteryCapacity, locationChapter, newPlayer } from './rules.js';
 import type { Drive, Player, Progress } from './rules.js';
@@ -22,6 +22,7 @@ export class Physics {
   private loaded=-1;
   private surfaces:RAPIER.Collider[]=[];
   private building:RAPIER.Collider[]=[];
+  private gate:RAPIER.Collider|null=null;
   time=0;
 
   constructor(){
@@ -37,7 +38,12 @@ export class Physics {
     this.surfaces=[];
     for(const collider of this.building) this.world.removeCollider(collider,false);
     this.building=[];
+    if(this.gate){this.world.removeCollider(this.gate,false);this.gate=null;}
     for(const shape of [ground,...regionSolids(chapters[chapter].region)]) this.surfaces.push(this.solid(shape));
+    if(chapter===12){
+      for(const shape of labWalls)this.surfaces.push(this.solid(shape));
+      this.gate=this.solid(labGate);
+    }
     for(const [player,body] of this.bodies) {
       this.sync(player,body);
       body.vertical=0;
@@ -50,6 +56,7 @@ export class Physics {
       .setTranslation(...p).setRotation({x:0,y:Math.sin(yaw/2),z:0,w:Math.cos(yaw/2)}).setCollisionGroups(surfaceGroup));
   }
   syncProgress(progress:Progress) {
+    if(this.gate&&progress.activated.includes('lab-fuse')){this.world.removeCollider(this.gate,false);this.gate=null;this.world.step();}
     if(chapters[locationChapter(progress)].region==='underground'&&progress.activated.includes('base')&&!this.building.length) {
       this.building=shelterSolids.map(shape=>this.solid(shape));
       for(const [player,body] of this.bodies){
@@ -130,13 +137,12 @@ export class Physics {
     const water=region.hazard;
     const wet=water&&p.y<.33&&Math.abs(p.x-water.x)<water.rx&&Math.abs(p.z-water.z)<water.rz;
     const [gx,,gz]=surveyorPosition(this.time);
-    const nearGuardian=chapter===4&&Math.hypot(p.x-gx,p.z-gz)<1.35&&p.y<1.15;
+    const nearGuardian=(chapter===4||chapter===10&&!progress.activated.includes('rescue-dock'))&&Math.hypot(p.x-gx,p.z-gz)<1.35&&p.y<1.15;
     record.exposed=wet||nearGuardian?record.exposed+dt:Math.max(0,record.exposed-dt*2);
     if(record.exposed>.22) p.battery=Math.max(0,p.battery-dt*(wet?52:72)/(1+progress.upgrades*.3));
     if(p.battery===0||p.y< -4){
-      const last=stationsFor(chapter).find(site=>!progress.ending&&site.id===chapters[chapter].steps[progress.step-1]);
-      const checkpoint=last?.verb==='talk'&&last.p[1]===0?last.p:spawn;
-      p.x=checkpoint[0];p.y=checkpoint[1];p.z=checkpoint[2]+.7;
+      const safe=checkpointPlayer(progress);
+      p.x=safe.x;p.y=safe.y;p.z=safe.z;
       p.battery=batteryCapacity(progress);p.vehicle=false;p.cargo=false;p.race=null;record.vertical=0;record.exposed=0;
       this.sync(p,record);
       return 'Recovered at the last safe checkpoint.';
@@ -152,5 +158,7 @@ export function checkpointPlayer(progress:Progress):Player {
   const chapter=locationChapter(progress);
   const safe=stationsFor(chapter).find(site=>!progress.ending&&site.id===chapters[chapter].steps[progress.step-1]&&site.verb==='talk');
   if(safe){player.x=safe.p[0];player.z=safe.p[2]+.9;}
+  if(!progress.ending&&chapter===11&&progress.step>=2){player.x=5.8;player.z=-5.7;}
+  if(!progress.ending&&chapter===12&&progress.step>=2){player.x=9.2;player.z=4.5;}
   return player;
 }
