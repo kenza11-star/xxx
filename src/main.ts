@@ -18,8 +18,9 @@ const hide=(id:string,hidden:boolean)=>{el(id).hidden=hidden;};
 const text=(id:string,value:string)=>{const element=el(id);if(element.textContent!==value) element.textContent=value;};
 const safe=(value:string)=>value.replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[char]!);
 const prefs=prefsRead();
+const android=import.meta.env.MODE==='android';
 const remoteDefault=(import.meta.env.VITE_MULTIPLAYER_URL as string|undefined) ||
-  (import.meta.env.DEV?location.protocol+'//'+location.hostname+':2567':location.origin);
+  (android?'':import.meta.env.DEV?location.protocol+'//'+location.hostname+':2567':location.origin);
 const verbs:Record<Station['verb'],string>={talk:'Talk',use:'Use',magnet:'Magnet',pulse:'Pulse',plate:'Close circuit',collect:'Recover',choose:'Choose',race:'Start race',build:'Fabricate',vehicle:'Drive',repair:'Repair',climb:'Climb',rest:'Rest',push:'Push',carry:'Pick up',deliver:'Insert battery'};
 const keyLabel:Record<string,string>={KeyE:'E',KeyF:'F',Enter:'Enter',Space:'Space',KeyQ:'Q',KeyX:'X'};
 const panelTitles:Record<string,[string,string]>={
@@ -363,6 +364,7 @@ async function connect(kind:'host'|'join'|'resume-room'|'reconnect'){
     if(!saved){connectionStatus('No suspended room on this device.');return;}
     address=saved.address;token=saved.token;
   }
+  if(!address){connectionStatus('Enter the address of the multiplayer server.');return;}
   if(!/^https?:\/\//i.test(address)&&!/^wss?:\/\//i.test(address)){
     connectionStatus('Enter the host address including http:// or https://.');return;
   }
@@ -489,4 +491,4 @@ async function boot(){
   }
 }
 void boot();
-if(import.meta.env.PROD&&'serviceWorker' in navigator) window.addEventListener('load',()=>{void navigator.serviceWorker.register('/sw.js').catch(console.warn);});
+if(!android&&import.meta.env.PROD&&'serviceWorker' in navigator) window.addEventListener('load',()=>{void navigator.serviceWorker.register('/sw.js').catch(console.warn);});

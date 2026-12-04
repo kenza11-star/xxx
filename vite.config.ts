@@ -12,6 +12,7 @@ export default defineConfig({
   },
   plugins:[{
     name:'little-units-offline',
+    apply:(_config,environment)=>environment.command==='build'&&environment.mode!=='android',
     async closeBundle() {
       const dist=resolve('dist');
       const files=(await readdir(dist,{recursive:true,withFileTypes:true}))

@@ -2,6 +2,19 @@
 
 Little Units is a third-person 3D adventure for one to four robots in an oversized house. The eight-chapter campaign starts in the workshop and reaches the bedroom, kitchen, backyard, underground research floor and digital world. It ends with a choice about the house network.
 
+## Android APK
+
+The Android build bundles the campaign and all of its assets. Solo play works from the first launch without internet. The app opens in landscape, and its checkpoints are stored separately from browser checkpoints. Multiplayer still needs a reachable Little Units server. Enter its HTTPS address or the local hotspot address in the Multiplayer panel.
+
+To build an installable APK directly, use Node.js 22+, JDK 17+, the Android SDK Platform 35 and Build Tools 35.0.0. Set `ANDROID_HOME` to your SDK directory.
+
+```sh
+npm ci
+npm run build:android
+```
+
+The signed file is `build-android/Little-Units.apk`. Use Android 9 or later with a WebGL 2-capable Android System WebView. The build uses a local signing key by default. Set `LITTLE_UNITS_ANDROID_KEYSTORE`, `LITTLE_UNITS_ANDROID_KEY_ALIAS` and `LITTLE_UNITS_ANDROID_KS_PASS` to use an existing key. Use the same signing key for updates and increase `LITTLE_UNITS_ANDROID_VERSION_CODE` for later releases.
+
 ## Play locally
 
 Use Node.js 22 or later.
