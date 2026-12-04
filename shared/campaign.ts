@@ -170,7 +170,7 @@ export const v2Notes:Record<number,readonly string[]>={
   11:['Find FERN near the first stepping stone.','Use the root grips or jump up the stones on the left to reach the gauge.','Follow the far bank to the blue sluice controls on the right.','Enter the newly opened drain at the rear wall.'],
   12:['Power the decoder near the stasis pods.','Pull the blue amplifier core just before the east-side gate.','Enter the hidden lab and talk to UNIT ZERO.','Use the transmitter at the signal wall and choose who hears the call.'],
 };
-export const challengeKinds:Record<string,'puzzle'|'relay'|'collect'>={'circuit-trial':'puzzle','relay-trial':'relay','survey-trial':'collect','v3-parkour':'relay'};
+export const challengeKinds:Record<string,'puzzle'|'relay'|'collect'>={'circuit-trial':'puzzle','relay-trial':'relay','survey-trial':'collect','v3-parkour':'relay','v3-circuit-puzzle':'puzzle','v3-treasure':'collect'};
 export const allStations=()=>[...Object.values(regions).flatMap(region=>region.stations),...Object.values(v2Stations).flat(),...Object.values(expansionSites).flat()];
 export const chapters = [
   { title:'Awakening', region:'workshop', steps:['pip','core','breaker','hatch'], hints:['Speak to PIP beside the service lane.','Use Magnet on the iron core.','Pulse the service breaker.','Open the hatch at the end of the workshop.'] },

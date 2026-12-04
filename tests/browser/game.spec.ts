@@ -138,3 +138,41 @@ test('Indonesian menu, saved frame limit and touch swipe zoom',async({browser,ba
   await expect(page.getByText(/Ikuti jalur bergaris/)).toBeVisible();
   await context.close();
 });
+
+test('V3 kitchen bench crafts equipment, places a rotated module, and preserves it after reload',async({page},info)=>{
+  await page.goto('/');
+  await expect(page.locator('#play')).toBeEnabled();
+  await page.evaluate(()=>new Promise<void>((resolve,reject)=>{
+    const request=indexedDB.open('little-units',1);
+    request.onerror=()=>reject(request.error);
+    request.onsuccess=()=>{
+      const tx=request.result.transaction('campaign','readwrite');
+      tx.objectStore('campaign').put({chapter:18,step:2},'solo');
+      tx.oncomplete=()=>{request.result.close();resolve();};
+      tx.onerror=()=>reject(tx.error);
+    };
+  }));
+  await page.reload();
+  await page.locator('#continue').click();
+  await expect(page.locator('#mission-title')).toHaveText('Home Builders');
+  await page.keyboard.press('KeyB');
+  await page.locator('button[data-v3="craft"][data-id="energy"]').click();
+  await expect(page.locator('#workshop-status')).toHaveText('Crafted · Energy module');
+  await page.locator('#base-turn').selectOption('1');
+  await page.locator('button[data-v3="place"]').click();
+  await expect(page.locator('#workshop-status')).toHaveText('Built · Charger');
+  await expect(page.locator('button[data-build-slot="0,0"]')).toHaveText('Charger');
+  await page.screenshot({path:info.outputPath('construction.png')});
+  await page.getByRole('button',{name:'Close',exact:true}).click();
+  await page.keyboard.press('KeyP');
+  await expect(page.locator('#hud')).toBeHidden();
+  const photo=page.waitForEvent('download');
+  await page.getByRole('button',{name:'Save photo',exact:true}).click();
+  const downloaded=await photo;
+  expect(downloaded.suggestedFilename()).toBe('little-units-photo.png');
+  await page.getByRole('button',{name:'Exit photo mode',exact:true}).click();
+  await page.reload();
+  await page.locator('#continue').click();
+  await page.keyboard.press('KeyB');
+  await expect(page.locator('button[data-build-slot="0,0"]')).toHaveText('Charger');
+});

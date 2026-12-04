@@ -32,7 +32,7 @@ function frames(room:Room){
   });
 }
 
-test('four real clients share authoritative progress, reconnect and reopen a persisted expedition', {timeout:20_000},async()=>{
+test('real clients sync rescue carrying and V3 construction, reconnect and reopen an expedition', {timeout:20_000},async()=>{
   const vault=await mkdtemp(join(tmpdir(),'little-units-test-'));
   const proc=spawn(process.execPath,['--import','tsx','server/index.ts'],{
     env:{...process.env,PORT:'0',LITTLE_UNITS_DATA:vault},stdio:['ignore','pipe','pipe'],

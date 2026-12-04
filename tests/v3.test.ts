@@ -5,7 +5,7 @@ import { initPhysics, Physics } from "../shared/physics.js";
 import { readWorkshop, tickFootball } from "../shared/workshop.js";
 import { updatePassenger } from "../shared/vehicles.js";
 import type { Drive } from "../shared/rules.js";
-import { act, batteryCapacity, goal, loadProgress, newPlayer, newProgress } from '../shared/rules.js';
+import { act, batteryCapacity, goal, loadProgress, nearby, newPlayer, newProgress } from '../shared/rules.js';
 
 test('new games use the seven V3 missions and preserve V1 and V2 save indices',()=>{
   const next=newProgress();
@@ -43,11 +43,13 @@ test('vehicle roles and fitting validation are authoritative',()=>{
   Object.assign(host,{x:9.1,z:-.4});
   assert.equal(updatePassenger(guest,[host,guest]),true);
   assert.ok(Math.hypot(guest.x-host.x,guest.z-host.z)<.6);
+  assert.equal(nearby(p,host,0,[host,guest])?.id,'cargo-load');
   act(p,host,[host,guest],{id:'cargo-load',kind:'use'});
   assert.equal(host.cargo,true);
   assert.equal(goal(p),'garage-unload');
   act(p,host,[host,guest],{id:'',kind:'exit'});
   assert.equal(guest.vehicle,false);
+  assert.deepEqual(loadProgress(p).workshop?.parking['v3-truck'],[9.1,0,-.4]);
 });
 
 test('Rapier vehicle motion accelerates, stops and controls water and flight height',async()=>{

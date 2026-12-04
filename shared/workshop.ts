@@ -1,3 +1,4 @@
+import { vehicleDocks } from './expansion.js';
 import type { Point, Station } from './campaign.js';
 import type { Action, Player, Progress } from './rules.js';
 
@@ -34,10 +35,11 @@ export interface WorkshopSave {
   paint:number;
   goals:number;
   football?:Football;
+  parking:Partial<Record<string,Point>>;
 }
 export const grid={x:-16,z:-11.4,step:1.66};
 export function newWorkshop():WorkshopSave{
-  return {bag:{alloy:2,fiber:1,circuit:2},gear:[],pieces:[],stored:0,expanded:false,access:'team',finish:0,paint:0,goals:0};
+  return {bag:{alloy:2,fiber:1,circuit:2},gear:[],pieces:[],stored:0,expanded:false,access:'team',finish:0,paint:0,goals:0,parking:{}};
 }
 const count=(value:unknown,limit=99)=>Number.isInteger(value)?Math.max(0,Math.min(limit,Number(value))):0;
 export function readWorkshop(value:unknown):WorkshopSave{
@@ -53,7 +55,13 @@ export function readWorkshop(value:unknown):WorkshopSave{
        p.col<0||p.row<0||p.col>=width||p.row>=width||pieces.some(piece=>piece.col===p.col&&piece.row===p.row))continue;
     pieces.push({kind:p.kind,col:p.col,row:p.row,turn:count(p.turn,3)});
   }
-  return {bag,gear,pieces,stored:count(input.stored,50),expanded,access:input.access==='host'?'host':'team',finish:count(input.finish,2),paint:count(input.paint,3),goals:count(input.goals,99)};
+  const parking:WorkshopSave['parking']={};
+  if(input.parking&&typeof input.parking==='object')for(const [id,position] of Object.entries(input.parking)){
+    if(!(Object.hasOwn(vehicleDocks,id)||pieces.some(piece=>piece.kind==='garage'&&pieceId(piece)===id))||!Array.isArray(position)||position.length!==3||!position.every(Number.isFinite))continue;
+    if(Math.abs(position[0])>17.9||position[1]<0||position[1]>.8||position[2]<-14.5||position[2]>14.5)continue;
+    parking[id]=[position[0],position[1],position[2]];
+  }
+  return {bag,gear,pieces,parking,stored:count(input.stored,50),expanded,access:input.access==='host'?'host':'team',finish:count(input.finish,2),paint:count(input.paint,3),goals:count(input.goals,99)};
 }
 export const onGrid=(piece:Placement):Point=>[grid.x+piece.col*grid.step,0,grid.z+piece.row*grid.step];
 export const pieceId=(piece:Placement)=>'base-'+piece.col+'-'+piece.row;
@@ -63,7 +71,7 @@ export function baseStations(progress:Progress,chapter:number):Station[]{
     const kind=piece.kind;
     const verb=kind==='charger'||kind==='seat'?'rest':kind==='repair'?'repair':kind==='garage'?'vehicle':'use';
     const [x,y,z]=onGrid(piece);
-    return {id:pieceId(piece),label:modules[kind].name,p:kind==='garage'?[x,y,z+.75]:[x,y,z],verb};
+    return {id:pieceId(piece),label:modules[kind].name,p:kind==='garage'?[x,.19,z]:[x,y,z],verb};
   });
 }
 export function atBench(progress:Progress,actor:Player,chapter:number):boolean{
@@ -152,7 +160,9 @@ export function workshopAction(progress:Progress,actor:Player,members:readonly P
   const existing=save.pieces.findIndex(piece=>piece.col===col&&piece.row===row);
   if(kind==='remove'){
     if(existing<0)return 'There is no module on that tile.';
+    if(members.some(player=>player.ride?.id===pieceId(save.pieces[existing])))return 'That garage is in use.';
     const [removed]=save.pieces.splice(existing,1);
+    delete save.parking[pieceId(removed)];
     for(const resource of resources)save.bag[resource]=Math.min(99,save.bag[resource]+modules[removed.kind].cost[resource]);
     return 'Module reclaimed.';
   }

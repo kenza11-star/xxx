@@ -7,7 +7,7 @@ import { randomBytes } from 'node:crypto';
 import { Server, Room } from '@colyseus/core';
 import type { Client } from '@colyseus/core';
 import { WebSocketTransport } from '@colyseus/ws-transport';
-import { act, cleanDrive, cooperativeDrive, loadProgress, locationChapter, neutral, newProgress, tickRace } from '../shared/rules.js';
+import { act, cleanDrive, cooperativeDrive, disembark, loadProgress, locationChapter, neutral, newProgress, tickRace } from '../shared/rules.js';
 import type { Drive, Player, Progress } from '../shared/rules.js';
 import { checkpointPlayer, fixedStep, initPhysics, Physics } from '../shared/physics.js';
 
@@ -110,6 +110,7 @@ class Adventure extends Room {
   async onLeave(client:Client,consented:boolean) {
     const member=this.members.get(client.sessionId);
     if(!member) return;
+    if(member.player.ride){disembark(this.progress,member.player,[...this.members.values()].map(value=>value.player));this.persist();}
     member.player.online=false;
     member.drive=neutral;
     member.jump=false;

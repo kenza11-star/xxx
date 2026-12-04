@@ -1,6 +1,6 @@
 # LITTLE UNITS
 
-Little Units is a third-person 3D adventure for one to four robots in an oversized house. V2 begins in the workshop and follows five missions to a hidden signal laboratory. Existing V1 saves continue on the original eight-chapter route. Starting a new game opens V2.
+Little Units is a third-person 3D adventure for one to four robots in an oversized house. V3 adds a seven-mission expansion. V1 and V2 checkpoints keep their original routes. The table below describes the V2 campaign.
 
 | V2 mission | Objective |
 | --- | --- |
@@ -11,6 +11,28 @@ Little Units is a third-person 3D adventure for one to four robots in an oversiz
 | Unknown Signal | Decode the call, open the lab gate, and choose what the network transmits. |
 
 The map can track optional races, repair bays, and vehicles. Garage Sprint supports the service kart. Circuit Trial uses timed switch checkpoints, Twin Relay alternates teammates at its gates, and Washer Survey follows five collectibles. Each trial can be replayed. First completions award components and best times are saved by activity and mode.
+
+## V3 World Expansion
+
+New expeditions follow seven missions. Older V1 and V2 checkpoints keep their original campaigns. Use **Play** for a new V3 game. **Continue** restores the current save.
+
+| Mission | District | Main activity |
+| --- | --- | --- |
+| Mechanical Rush | Workshop | Climb the service stairs and ride the conveyor. |
+| Garden Expedition | Backyard | Survey the stones and cave, then board the pond skiff. |
+| Lost Cargo | Bedroom | Load the trail truck and deliver equipment to the garage. |
+| Signal Below | Underground | Restore the panel and open the hidden lab. |
+| Digital Distortion | Digital World | Use low gravity to reach the orbit sensor. |
+| Home Builders | Kitchen | Register the bench, craft an Energy Module, and construct a charger. |
+| Sky Journey | Workshop | Craft a Flight Coupler, repair Paperwing, and fly through the signal gate. |
+
+Open **Pause → Workshop** or press **B** for recipes and the construction grid. Crafting requires a nearby bench. A charger, crate, repair table, kart garage, bench and rest seat fit the base grid. Select a tile and rotation before placement. Use a nearby storage crate to move alloy between storage and the shared material bag. The host controls shared spending and livery from **Workshop** and **Vehicle garage**.
+
+Use the vehicle prompt to board. Steer with the regular movement controls and release throttle to slow down. Jump brakes karts and trucks. Hold Jump to climb in the drone or Paperwing and release it to descend. Karts, trucks, skiffs and Paperwing can carry a passenger when they slow down. Exit boats at the dock and aircraft at low altitude.
+
+Replay the workshop circuit, toybox time trial, hoverboard run, pond regatta, drone slalom, cooperative Belt Relay, Circuit Sprint and Cave Treasure Hunt. The kitchen football pitch runs a timed score challenge. Find past times in **Inventory** and the best football score in **Workshop**. Use **P** or **Pause → Photo mode** to frame a scene. Browser builds can save a PNG. Android can use the system screenshot control.
+
+The lobby's Online tab accepts a Colyseus service address, and a browser host can copy an invitation link. Android Wi-Fi and Bluetooth nearby rooms remain available. Each online or LAN room should run the same game version across clients and host.
 
 ## Android APK
 
@@ -89,12 +111,12 @@ npx playwright install chromium
 npm run test:e2e
 ```
 
-The browser suite uses system Chromium when available. Set `PLAYWRIGHT_CHROMIUM_EXECUTABLE` to select another executable, or install Playwright’s Chromium. The tests exercise both campaign routes with Rapier movement, a laboratory gate, navigation around solid scenery, alternate circuit solutions, ordered challenge checkpoints, two-client rescue carrying, four-client room capacity and persistence, two browser clients and reconnection, keyboard and touch controls, and offline save/load. For development, run `npm run dev` and optionally `npm run dev:server` in another shell.
+The browser suite uses system Chromium when available. Set `PLAYWRIGHT_CHROMIUM_EXECUTABLE` to select another executable, or install Playwright’s Chromium. The tests exercise the legacy routes and the V3 expansion with Rapier movement, a laboratory gate, navigation around solid scenery, alternate circuit solutions, ordered challenge checkpoints, two-client rescue carrying, four-client room capacity and persistence, two browser clients and reconnection, keyboard and touch controls, and offline save/load. For development, run `npm run dev` and optionally `npm run dev:server` in another shell.
 
 ## Scope and hardware status
 
 - Rendering uses hand-authored scene layouts and modeled props, PBR textures, HDR environment lighting, soft shadow maps, contact shadows, fog, weather and optional bloom. Floor lighting uses a small baked texture and material AO maps. Full-screen AO and GPU-native compressed textures remain outside this build.
-- The furnished relay shelter is the available construction recipe. The campaign uses authored district connections, with district travel available after the ending. Racing and challenge records compare best times within a solo save or multiplayer expedition.
+- V1 uses the furnished relay shelter. V3 adds a kitchen construction grid with six reusable modules. The campaigns use authored district connections and unlock district travel after the ending. Racing and challenge records compare best times within a solo save or multiplayer expedition.
 - The supplied GLB keeps its mesh and facial screen. Additional motion runs on its original pivots and blends with its idle animation. Some interactions, including root climbing and crate placement, use short transitions to authored positions.
 - Mobile input is verified in landscape Chromium emulation. Stable 30 FPS on a physical POCO C71 and hotspot play between physical devices still need hardware verification. The multiplayer service is packaged for self-hosting and the Vercel build is configured.
 

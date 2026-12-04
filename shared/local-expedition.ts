@@ -1,6 +1,6 @@
 import { tickFootball } from './workshop.js';
 import { Physics, checkpointPlayer, fixedStep } from './physics.js';
-import { act, cleanDrive, cooperativeDrive, loadProgress, locationChapter, neutral, tickRace } from './rules.js';
+import { act, cleanDrive, cooperativeDrive, disembark, loadProgress, locationChapter, neutral, tickRace } from './rules.js';
 import type { Drive, Player, Progress } from './rules.js';
 
 export interface ExpeditionFrame {
@@ -30,7 +30,10 @@ export class LocalExpedition {
   }
   leave(id:string){
     const member=this.members.get(id);
-    if(member) this.physics.remove(member.player);
+    if(member){
+      if(member.player.ride)disembark(this.progress,member.player,[...this.members.values()].map(value=>value.player));
+      this.physics.remove(member.player);
+    }
     this.members.delete(id);
   }
   handle(id:string,type:string,data:unknown,notice:(text:string,others:boolean)=>void){

@@ -13,3 +13,5 @@
 | Inter | [Google Fonts](https://fonts.google.com/specimen/Inter) | [SIL OFL 1.1](licenses/inter-OFL.txt). |
 
 Texture maps were resized to 512 × 512 and stored as WebP. The packed metal map is lossless 256 × 256. Its red, green, and blue channels hold ambient occlusion, roughness, and metalness. Scene models, signs, particles, sound synthesis and title artwork were created for this repository.
+
+V3 cave walls, conveyor steps, vehicle meshes, lab trim, football markings and modular base pieces were modeled in this repository. They reuse the credited materials above. Environmental and vehicle textures are included in the local build.

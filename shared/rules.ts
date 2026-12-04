@@ -1,4 +1,4 @@
-import { climate, courseVehicle, isV3, v3End, v3Start, vehicleDocks, weatherCache } from './expansion.js';
+import { climate, courseVehicle, isV3, rideObjectives, v3End, v3Start, vehicleDocks, weatherCache } from './expansion.js';
 import type { VehicleKind } from './expansion.js';
 import { baseStations, newMatch, newWorkshop, readWorkshop, workshopAction } from './workshop.js';
 import type { WorkshopSave } from './workshop.js';
@@ -73,6 +73,8 @@ export function stationPosition(p:Progress,id:string,time=0,players:Iterable<Pla
   if(site.verb==='vehicle'){
     const driver=[...players].find(unit=>unit.online&&unit.ride?.id===id&&unit.ride.seat==='driver');
     if(driver)return [driver.x,driver.y,driver.z];
+    const parked=p.workshop?.parking[id];
+    if(parked)return parked;
   }
   if(site.routine)return npcLocation(site,time,chapters[locationChapter(p)].region,p.activated.includes('blackout-assist'),p.assistSince);
   if(id==='rescue-cell'){
@@ -83,6 +85,7 @@ export function stationPosition(p:Progress,id:string,time=0,players:Iterable<Pla
 }
 export function nearby(p:Progress,player:Player,time=0,players:Iterable<Player>=[]) {
   return liveStations(p,time)
+    .filter(site=>!player.vehicle||site.verb==='race'||rideObjectives.includes(site.id))
     .filter(site=>!p.collected.includes(site.id)&& !(['magnet','push','deliver'].includes(site.verb)&&p.activated.includes(site.id))&&!(site.verb==='carry'&&(player.cargo||p.activated.includes(site.id))))
     .map(site=>({site,dist:distance(player,stationPosition(p,site.id,time,players)??site.p)}))
     .filter(item=>item.dist<(item.site.verb==='magnet'&&p.workshop?.gear.includes('magnet')?3.4:2.05))
@@ -128,12 +131,8 @@ export function act(p:Progress,player:Player,all:Iterable<Player>,message:Action
   }
   if(kind==='exit'&&player.vehicle){
     if(player.ride&&(player.y>.75||player.ride.kind==='skiff'&&player.x>11.25))return 'Return to the dock or lower the vehicle before exiting.';
-    if(player.ride?.seat==='driver')for(const unit of units)if(unit!==player&&unit.ride?.id===player.ride.id){
-      delete unit.ride;unit.vehicle=false;unit.race=null;
-    }
-    if(player.ride?.kind==='skiff')player.x=9.7;
-    if(player.ride?.kind==='truck')player.cargo=false;
-    delete player.ride;player.vehicle=false;player.race=null;player.action='exit';player.actionTime=.35;
+    if(player.ride&&player.speed>2.25)return 'Brake before stepping out.';
+    disembark(p,player,units);player.action='exit';player.actionTime=.35;
     return 'Back on foot.';
   }
   const site=liveStations(p,time).find(item=>item.id===id);
@@ -158,7 +157,7 @@ export function act(p:Progress,player:Player,all:Iterable<Player>,message:Action
   if(kind==='carry'&&(player.cargo||linked.length>=(id==='rescue-cell'?2:1))) return 'A unit is already carrying the battery.';
   if(id==='rescue-dock'&&linked.some(partner=>distance(partner,site.p)>=2.5))return 'Bring both carriers to the cradle, or release the other grip.';
   if(kind==='deliver'&&!player.cargo) return 'Bring the spare battery from beside the task lamp.';
-  const vehicleObjective=['cargo-load','garage-unload','pond-beacon','sky-gate'].includes(id);
+  const vehicleObjective=rideObjectives.includes(id);
   if(player.vehicle&&kind!=='race'&&!vehicleObjective) return 'Exit the cart to use this.';
   if((id==='cargo-load'||id==='garage-unload')&&player.ride?.kind!=='truck')return 'Use the trail truck for this cargo.';
   if(id==='pond-beacon'&&player.ride?.kind!=='skiff')return 'Use the skiff to reach the buoy.';
@@ -199,7 +198,8 @@ export function act(p:Progress,player:Player,all:Iterable<Player>,message:Action
     player.vehicle=true;return player.ride?.seat==='passenger'?'Passenger seated.':'Vehicle engaged. Sprint boosts the motor.';
   }
   if(['rest','deliver'].includes(kind)) player.battery=batteryCapacity(p);
-  if(kind==='carry'||id==='cargo-load') player.cargo=true;
+  if(kind==='carry')player.cargo=true;
+  if(id==='cargo-load')for(const unit of units)if(unit.ride?.id===player.ride?.id)unit.cargo=true;
   if(id==='garage-unload')for(const unit of units)if(unit.ride?.kind==='truck')unit.cargo=false;
   if(kind==='deliver') {
     player.cargo=false;
@@ -243,6 +243,20 @@ export function act(p:Progress,player:Player,all:Iterable<Player>,message:Action
     }
   }
   return site.text??(kind==='collect'? 'Recovered · '+site.label:kind==='repair'?'Battery capacity and impact resistance upgraded.':site.label+' activated.');
+}
+export function disembark(progress:Progress,player:Player,units:Iterable<Player>){
+  const ride=player.ride;
+  if(ride?.seat==='driver'){
+    if(progress.workshop&&player.y<.75)
+      progress.workshop.parking[ride.id]=[player.x,Math.max(0,player.y),player.z];
+    for(const unit of units)if(unit!==player&&unit.ride?.id===ride.id){
+      delete unit.ride;unit.vehicle=false;unit.race=null;unit.cargo=false;
+      if(ride.kind==='skiff'&&unit.x<11.6)unit.x=9.7;
+    }
+  }
+  if(ride?.kind==='skiff'&&player.x<11.6)player.x=9.7;
+  if(ride?.kind==='truck')player.cargo=false;
+  delete player.ride;player.vehicle=false;player.race=null;
 }
 function relocate(all:Iterable<Player>,progress:Progress){
   let slot=0;

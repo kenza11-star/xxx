@@ -33,15 +33,15 @@ export const expansionSites:Record<number,Station[]>={
   14:[
     station('cave-lens','Survey lens',-15.3,-7.2,'collect','A scratched survey lens shows an old route into the house.'),
     station('v3-skiff','Tin skiff',10.7,-5.6,'vehicle'),station('pond-beacon','Pond beacon',14.2,-7.3,'pulse','The beacon relays a missing cargo report from the bedroom.'),
-    station('v3-regatta','Pond Regatta',9.8,-5.4,'race'),
+    station('v3-regatta','Pond Regatta',9.8,-5.4,'race'),station('v3-treasure','Cave Treasure Hunt',-11,6,'race'),
     loot('v3-cave-cache','Washer cache',-14.6,-8.3,true),
   ],
   15:[
     {...station('cargo-tess','TESS-02',-1,5,'talk','The motor is too heavy to carry. Take the trail truck and use the loading hook.'),routine:[[-1,0,5],[-2.3,0,3.8],[-1.4,0,3.1]]},
     station('v3-truck','Trail truck',9.2,6.1,'vehicle'),station('cargo-load','Loading hook',9.1,-.4,'use','Cargo secured in the truck bed.'),
     station('garage-unload','Garage crane',14,8.5,'use','Equipment delivered. There is a foundation access route under the toy garage.'),
-    station('v3-board','Hoverboard',-14.9,5.1,'vehicle'),station('v3-offroad','Toybox Time Trial',11.5,7.2,'race'),
-    station('v3-hover-run','Glide Run',-15.7,3,'race'),loot('v3-toy-cache','Lost toy gears',14,-10,true),
+    station('v3-board','Hoverboard',-16.9,6.1,'vehicle'),station('v3-offroad','Toybox Time Trial',11.5,7.2,'race'),
+    station('v3-hover-run','Glide Run',-16.55,3,'race'),loot('v3-toy-cache','Lost toy gears',14,-10,true),
   ],
   16:[
     station('signal-ash','ASH-04',2,5,'talk','The lights below respond to the old panel. Watch the surveyor while you reach it.'),
@@ -61,7 +61,7 @@ export const expansionSites:Record<number,Station[]>={
     station('builders-work','Construction workbench',-12,-4.7,'use','Bench linked. Equipment recipes and construction controls are available here.'),
     station('builders-charge','Base power beacon',-11,-4.2,'pulse','The base holds a steady charge. You can use the service lift.'),
     station('builders-pass','Service lift',0,-11,'use','The workshop roof receiver has sent a takeoff slot.'),
-    station('v3-football','Football pitch',5.6,9.3,'use'),
+    station('v3-football','Football pitch',5.6,9.3,'use'),station('v3-circuit-puzzle','Circuit Sprint',-9.4,5.3,'race'),
     loot('v3-kitchen-cache','Drawer of spare fittings',-16,-6,true),
   ],
   19:[
@@ -79,12 +79,15 @@ export const raceV3:Record<string,readonly Point[]>={
   'v3-offroad':[[12.5,0,10],[15.6,0,5],[14,0,1],[11,0,-1.7],[11,0,4]],
   'v3-regatta':[[11.5,0,-6.1],[14.2,0,-6.1],[16.2,0,-7.7],[12.4,0,-8.8],[10.9,0,-6.2]],
   'v3-aerial':[[11,1.4,3.7],[12,2.2,-1],[15,2.5,-5],[12,2,2],[9,1.1,5]],
-  'v3-hover-run':[[-14.5,0,3],[-15,0,-1],[-16,0,-5],[-15,0,4]],
+  'v3-hover-run':[[-16.55,0,2],[-16.7,0,-1],[-16.5,0,-5],[-16.55,0,5.6]],
+  'v3-circuit-puzzle':[[-10,0,3.9],[-10,0,-1],[-7,0,-6],[-8.9,0,-9]],
+  'v3-treasure':[[-12,0,4],[-16,0,1],[-15.3,0,-5.7],[-15.4,0,-9.1],[-9.2,0,-6.8]],
   'v3-parkour':[[-6,0,-1.6],[-6,.48,-2.7],[-6,.9,-3.7],[-7.2,1.51,-4.8],[-3.5,0,-6]],
 };
 export type VehicleKind='kart'|'truck'|'board'|'skiff'|'drone'|'aircraft';
 export const vehicleDocks:Record<string,VehicleKind>={'v3-kart':'kart','v3-truck':'truck','v3-board':'board','v3-skiff':'skiff','v3-drone':'drone','v3-aircraft':'aircraft'};
 export const pond={left:10.2,right:17,back:-9.3,front:-5.45};
+export const rideObjectives=['cargo-load','garage-unload','pond-beacon','sky-gate'];
 export const courseVehicle:Record<string,VehicleKind>={'v3-circuit':'kart','v3-offroad':'truck','v3-regatta':'skiff','v3-aerial':'drone','v3-hover-run':'board'};
 
 export function climate(chapter:number,time:number,region:RegionId) {

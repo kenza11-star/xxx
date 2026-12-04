@@ -1,4 +1,4 @@
-import { isV3, missionDetails, vehicleDocks } from '../shared/expansion.js';
+import { isV3, missionDetails, rideObjectives } from '../shared/expansion.js';
 import { atBench, modules, onGrid, pieceId, recipes, resources, tickFootball } from '../shared/workshop.js';
 import type { Gear, Module } from '../shared/workshop.js';
 import { vehicles } from '../shared/vehicles.js';
@@ -224,7 +224,7 @@ function beforeChunk(old:number){
   input.clear();input.orient();trackedStation='';
   announceRegion();return true;
 }
-const vehicleStation=(id?:string)=>id!==undefined&&['cargo-load','garage-unload','pond-beacon','sky-gate'].includes(id);
+const vehicleStation=(id?:string)=>id!==undefined&&rideObjectives.includes(id);
 function photoMode(active:boolean){
   photo=active;
   if(active)closePanel();
