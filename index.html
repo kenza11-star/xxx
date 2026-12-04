@@ -15,29 +15,29 @@
   <div id="shade"></div>
   <main id="title">
     <header class="home-top">
-      <span class="brand"><span class="brand-eye"></span> LITTLE UNITS</span>
       <span class="mode" id="mode"><i></i> SOLO AVAILABLE OFFLINE</span>
+      <button class="controls-link" data-panel="help">Controls</button>
     </header>
     <section class="main-menu" aria-label="Main menu">
-      <div class="eyebrow"><span></span> A MINIATURE ADVENTURE</div>
-      <h1>LITTLE<br>UNITS<span>.</span></h1>
-      <p>Small robots. A very big house.</p>
+      <div class="brand-eye" aria-hidden="true"></div>
+      <h1>LITTLE<br>UNITS</h1>
       <div class="menu-items">
-        <button class="primary menu-button" id="play" data-action="play" disabled><span class="button-symbol play-symbol" aria-hidden="true"></span>Play <span class="button-tail" aria-hidden="true">›</span></button>
-        <button class="menu-button" id="continue" data-action="continue" disabled><span class="button-symbol">↶</span>Continue <span class="button-tail">›</span></button>
-        <button class="menu-button" data-panel="multiplayer"><span class="button-symbol">⊞</span>Multiplayer <span class="button-tail">›</span></button>
-        <button class="menu-button" data-panel="settings"><span class="button-symbol" aria-hidden="true">≡</span>Settings <span class="button-tail">›</span></button>
+        <button class="primary menu-button" id="play" data-action="play" disabled><span class="button-symbol play-symbol" aria-hidden="true"></span>Play</button>
+        <button class="menu-button continue-button" id="continue" data-action="continue" disabled>Continue</button>
+        <div class="menu-secondary">
+          <button class="menu-button" data-panel="multiplayer">Multiplayer</button>
+          <button class="menu-button" data-panel="settings">Settings</button>
+        </div>
       </div>
       <p id="boot" role="status">Waking up the workshop…</p>
     </section>
-    <div class="location-label"><span class="location-dot"></span><div>The Workshop<small>FLOOR 01 / SERVICE ACCESS</small></div></div>
-    <footer class="home-bottom"><span>CAMPAIGN · 1–4 PLAYERS</span><button data-panel="help">CONTROLS <kbd>?</kbd></button></footer>
+    <div class="location-label"><span class="location-dot"></span><span>The Workshop</span></div>
   </main>
 
   <section id="hud" aria-label="Game HUD" hidden>
     <div class="hud-top">
       <div class="mission">
-        <div class="eyebrow" id="chapter"></div>
+        <div class="mission-meta"><div class="eyebrow" id="chapter"></div><span id="mission-step"></span></div>
         <strong id="mission-title"></strong>
         <p id="objective"></p>
       </div>
@@ -56,6 +56,7 @@
     <div class="quick"><button data-panel="inventory" title="Inventory (I)" aria-label="Inventory">▤</button><button data-panel="emotes" title="Preset signals (R)" aria-label="Preset signals">◌</button></div>
     <div class="touch">
       <div id="look" aria-hidden="true"></div>
+      <div id="touch-zoom" role="slider" tabindex="0" aria-label="Swipe up or down to zoom" aria-orientation="vertical" aria-valuemin="3.1" aria-valuemax="10" aria-valuenow="6.5">+<span></span>−</div>
       <div id="joystick" role="group" aria-label="Movement joystick"><div id="stick"></div></div>
       <div class="touch-tools">
         <button id="touch-sprint" aria-label="Sprint">RUN</button>

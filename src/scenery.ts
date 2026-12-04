@@ -1,3 +1,4 @@
+import { boundaries, furniture, shelterOrigin, shelterParts } from '../shared/layout.js';
 import * as T from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { regions } from '../shared/campaign.js';
@@ -181,14 +182,41 @@ export function makeScenery(id:RegionId,quality:number):SetPiece {
   floor.rotation.x=-Math.PI/2;floor.castShadow=false;
   const wall=mat(region.fog,.18,.85);
   if(id!=='garden'){
-    b(stage,wall,0,6.8,-15.6,50,14,.9);
-    b(stage,wall,-19,6,0,.8,12,35);
-    b(stage,wall,19,6,0,.8,12,35);
+    for(const {p,size} of boundaries) b(stage,wall,...p,...size);
     for(let n=-15;n<=15;n+=5) {
       b(stage,iron,n,4.1,-14.96,.28,8.2,.21);
       if(id!=='bedroom') b(stage,ink,n+2.4,1.2,-15,4.48,.95,.22,true);
     }
     b(stage,ink,0,7.4,-14.8,49,.32,.7);
+  }
+  if(id==='garden') for(const {p,size} of boundaries) {
+    const [x,,z]=p,[w,,d]=size;
+    // The collision spans the visible, tall hedge, with a low wood rail in front.
+    b(stage,green,x,4,z,w,8,d,true);
+    b(stage,cream,x,1.15,z,w+.16,.14,d+.16,true);
+  }
+  for(const {kind,shape} of furniture[id]) {
+    const [x,y,z]=shape.p,[w,h,d]=shape.size;
+    const object=group(stage,x,y,z);
+    b(object,kind==='planter'?rust:kind==='stack'?cream:kind==='bridge'?iron:blue,0,0,0,w,h,d,true);
+    switch(kind){
+      case 'drawers': case 'locker':
+        for(const f of [-.29,0,.29]){
+          b(object,kind==='locker'?iron:cream,0,f*h,d*.487,w*.91,h*.26,.10,true);
+          b(object,ink,0,f*h+.06,d*.51,w*.23,.09,.12,true);
+        }
+        break;
+      case 'planter':
+        b(object,ink,0,h*.47,0,w*.83,.065,d*.78,true);
+        for(let leaf=0;leaf<6;leaf++){
+          const sprout=mesh(object,sphere,green,(leaf-2.5)*w*.12,h*.64,Math.sin(leaf*8)*d*.23,.45,.85,.62);
+          sprout.rotation.z=Math.sin(leaf)*.6;
+        }
+        break;
+      default:
+        for(let i=0;i<5;i++) b(object,i%2===0?zinc:ink,(i-2)*w*.17,h*.493,0,w*.05,.022,d*.82,true);
+    }
+    contact(stage,x,0,z,w+.7,d+.6);
   }
   for(const piece of region.solids) {
     const material=id==='garden'?wall:iron;
@@ -447,10 +475,10 @@ export function makeScenery(id:RegionId,quality:number):SetPiece {
       guardian.position.y=.02;
       guardian.rotation.y=Math.atan2(Math.cos(time*.95)*4.3,-Math.sin(time*.95)*2.1);
     });
-    const shelter=group(stage,6,0,-.8,-.24);
-    b(shelter,ink,0,.35,0,2.75,.69,2.25,true);
-    for(const x of [-1.17,1.17]) b(shelter,zinc,x,1.46,0,.23,2.55,2.2,true);
-    b(shelter,blue,0,2.66,0,2.96,.46,2.62,true);
+    const shelter=group(stage,...shelterOrigin);
+    for(const {kind,shape} of shelterParts) {
+      b(shelter,kind==='post'?zinc:kind==='roof'?blue:kind==='step'?iron:ink,...shape.p,...shape.size,true);
+    }
     b(shelter,teal,0,2.51,1.32,2.41,.11,.08,true);
     label(shelter,'RELAY SHELTER','UNIT FABRICATED',0,2.72,1.34,2.38,.38);
     animators.push((_time,active)=>{shelter.visible=active.has('base');});

@@ -155,3 +155,20 @@ test('cargo, pushing, and post-campaign travel preserve shared progress',()=>{
   assert.equal(player.z,9);
   assert.equal(loadProgress(p).visit,3);
 });
+
+test('expands the usable workshop and gives the fabricated shelter real collision',()=>{
+  const {world,progress,player,walk,wait}=expedition();
+  wait(2);
+  walk(13,9);
+  assert.ok(player.x>12,'the floor beyond the old invisible wall is traversable');
+  progress.chapter=6;
+  progress.activated.push('base');
+  Object.assign(player,{x:6,y:0,z:2.6});
+  world.setChapter(6);
+  const walkForward={x:0,z:-1,jump:false,sprint:false};
+  for(let i=0;i<32;i++){world.move(player,walkForward,progress);world.step();}
+  assert.ok(player.y>.48,'the robot steps onto the ramp and stands above the platform mesh');
+  const sideward={x:1,z:0,jump:false,sprint:false};
+  for(let i=0;i<36;i++){world.move(player,sideward,progress);world.step();}
+  assert.ok(player.x<7,'the robot does not pass through the support post');
+});

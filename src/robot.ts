@@ -24,8 +24,8 @@ export class Robot {
   private phase=0;
   private age=0;
   private drive=0;
+  private gaitSpeed=0;
   private offsets={headX:0,headZ:0,torso:0,body:0};
-  private footPositions=[new T.Vector3(),new T.Vector3()];
   private material:T.MeshStandardMaterial;
   private cartMaterials:T.Material[]=[];
   private cartGeometries:T.BufferGeometry[]=[];
@@ -65,6 +65,7 @@ export class Robot {
     this.age+=dt;
     const blend=1-Math.exp(-dt*11);
     const correction=interpolate?1-Math.exp(-dt*13):1;
+    const previousX=this.root.position.x,previousZ=this.root.position.z;
     this.root.position.x=ease(this.root.position.x,p.x,correction);
     this.root.position.y=ease(this.root.position.y,p.y,correction);
     this.root.position.z=ease(this.root.position.z,p.z,correction);
@@ -72,8 +73,10 @@ export class Robot {
     const angle=Math.atan2(Math.sin(desiredYaw-this.root.rotation.y),Math.cos(desiredYaw-this.root.rotation.y));
     this.root.rotation.y+=angle*(1-Math.exp(-dt*(title?5:14)));
     const moving=p.motion==='walk'||p.motion==='sprint';
-    this.drive=ease(this.drive,moving?Math.min(1,p.speed/4):0,blend);
-    this.phase+=dt*Math.max(0,p.speed)*2.6;
+    const traveled=Math.min(Math.hypot(this.root.position.x-previousX,this.root.position.z-previousZ),p.speed*dt*1.5);
+    this.gaitSpeed=ease(this.gaitSpeed,moving?p.speed:0,1-Math.exp(-dt*16));
+    this.drive=ease(this.drive,moving?Math.min(1,this.gaitSpeed/3):0,blend);
+    if(moving) this.phase=(this.phase+traveled*(p.motion==='sprint'?4.5:5.2))%(Math.PI*2);
     this.idle.setEffectiveWeight((1-this.drive)*.55+.12);
     this.mixer.update(dt);
     const rest=p.actionTime>0&&(p.action==='rest'||p.action==='Rest');
@@ -82,14 +85,15 @@ export class Robot {
     const using=p.actionTime>0&&['use','pulse','magnet','build','talk','repair','plate','carry','push','deliver'].includes(p.action);
     const waving=p.actionTime>0&&['Wave','Thanks','Over here','Need help','Ready'].includes(p.action);
     const stride=Math.sin(this.phase);
-    const energy=this.drive*(p.motion==='sprint'?.91:.66);
+    const energy=this.drive*(p.motion==='sprint'?.85:.56);
     const airborne=p.grounded?0:p.motion==='jump'?1:.68;
     this.shadow.visible=p.grounded&&!p.vehicle;
     this.chassis.visible=p.vehicle;
     this.cargo.visible=p.cargo;
     this.offsets.body=ease(this.offsets.body,(p.vehicle?.44:0)-(rest?.16:0)-(land?.08:0),blend);
-    this.model.position.y=this.offsets.body+Math.abs(stride)*energy*.036;
-    this.bob.rotation.x=ease(this.bob.rotation.x,moving?.09+energy*.1:0,blend);
+    this.model.position.y=this.offsets.body+(.5-.5*Math.cos(this.phase*2))*energy*.052;
+    this.bob.rotation.x=ease(this.bob.rotation.x,moving?.075+energy*.09:0,blend);
+    this.bob.rotation.z=ease(this.bob.rotation.z,moving?stride*energy*.07:0,blend);
     this.offsets.headX=ease(this.offsets.headX,rest?.38:using?.13:moving?-.08:0,blend);
     this.offsets.headZ=ease(this.offsets.headZ,title?Math.sin(this.age*.64)*.07:Math.cos(this.phase)*energy*.043,blend);
     this.head.rotateX(this.offsets.headX);
@@ -98,9 +102,9 @@ export class Robot {
       const side=i===0?1:-1;
       const leg=this.legs[i],arm=this.arms[i];
       leg.rotation.x=ease(leg.rotation.x,side*stride*energy+(i===0?-.46:.3)*airborne+(rest?-.71:0),blend);
-      const foot=this.footPositions[i];
-      foot.set(0,0,Math.max(0,side*Math.sin(this.phase))*.1*energy);
-      leg.position.y=.37+Math.abs(leg.rotation.x)*.025+foot.z;
+      const swingHeight=Math.max(0,side*Math.cos(this.phase))*energy;
+      leg.position.y=.37+Math.abs(leg.rotation.x)*.027+swingHeight*swingHeight*.19;
+      leg.position.z=-side*stride*energy*.095;
       const swing=-side*stride*energy*.57-airborne*.33-(using||p.cargo?.65:0)-(climb?.8:0);
       arm.rotation.x=ease(arm.rotation.x,waving&&i===1?-2.25+Math.sin(this.age*17)*.31:swing,blend);
       arm.rotation.z=ease(arm.rotation.z,waving&&i===1?.35:side*.11,blend);
@@ -116,7 +120,7 @@ export class Robot {
       eye.position.x=(i===0?-.245:.245)+(display===8?Math.sin(this.age*8)*.14:0);
     }
     this.material.emissive.setHex(display===7?0xff7047:faces[p.color]??faces[0]);
-    this.material.emissiveIntensity=display===7?.64+Math.sin(this.age*5)*.32:1.65;
+    this.material.emissiveIntensity=display===7?.64+Math.sin(this.age*5)*.32:1.15;
   }
   dispose(){
     this.mixer.stopAllAction();this.mixer.uncacheRoot(this.model);

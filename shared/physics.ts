@@ -1,13 +1,15 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import { chapters, regions, spawn, stationsFor } from './campaign.js';
 import type { Point } from './campaign.js';
+import { ground, regionSolids, shelterOrigin, shelterSolids } from './layout.js';
+import type { Solid } from './layout.js';
 import { batteryCapacity, locationChapter, newPlayer } from './rules.js';
 import type { Drive, Player, Progress } from './rules.js';
 
 export const fixedStep=1/30;
 const bodyGroup=0x00020001;
 const surfaceGroup=0x00010002;
-const centerHeight=.57;
+const centerHeight=.76;
 export function surveyorPosition(time:number):Point {
   return [Math.sin(time*.95)*4.3,.53,-3.4+Math.cos(time*.95)*2.1];
 }
@@ -19,6 +21,7 @@ export class Physics {
   private readonly bodies=new Map<Player,Body>();
   private loaded=-1;
   private surfaces:RAPIER.Collider[]=[];
+  private building:RAPIER.Collider[]=[];
   time=0;
 
   constructor(){
@@ -32,14 +35,9 @@ export class Physics {
     this.time=0;
     for(const collider of this.surfaces) this.world.removeCollider(collider,false);
     this.surfaces=[];
-    const add=(p:Point,size:Point)=>{
-      this.surfaces.push(this.world.createCollider(RAPIER.ColliderDesc.cuboid(size[0]/2,size[1]/2,size[2]/2)
-        .setTranslation(...p).setCollisionGroups(surfaceGroup)));
-    };
-    add([0,-.5,0],[23,1,27]);
-    add([-11.6,3,0],[1,7,28]); add([11.6,3,0],[1,7,28]);
-    add([0,3,-13.2],[24,7,1]); add([0,3,12.2],[24,7,1]);
-    for(const solid of regions[chapters[chapter].region].solids) add(solid.p,solid.size);
+    for(const collider of this.building) this.world.removeCollider(collider,false);
+    this.building=[];
+    for(const shape of [ground,...regionSolids(chapters[chapter].region)]) this.surfaces.push(this.solid(shape));
     for(const [player,body] of this.bodies) {
       this.sync(player,body);
       body.vertical=0;
@@ -47,9 +45,28 @@ export class Physics {
     }
     this.world.step();
   }
+  private solid({p,size,yaw=0}:Solid){
+    return this.world.createCollider(RAPIER.ColliderDesc.cuboid(size[0]/2,size[1]/2,size[2]/2)
+      .setTranslation(...p).setRotation({x:0,y:Math.sin(yaw/2),z:0,w:Math.cos(yaw/2)}).setCollisionGroups(surfaceGroup));
+  }
+  syncProgress(progress:Progress) {
+    if(chapters[locationChapter(progress)].region==='underground'&&progress.activated.includes('base')&&!this.building.length) {
+      this.building=shelterSolids.map(shape=>this.solid(shape));
+      for(const [player,body] of this.bodies){
+        const dx=Math.abs(player.x-shelterOrigin[0]),dz=player.z-shelterOrigin[2];
+        if(dx>1.81||dz< -1.57||dz>2.44||player.y>.57) continue;
+        if(dx<.76&&dz<1.12&&dz> -1.1)player.y=.585;
+        else if(dx<.76&&dz>=1.12&&dz<1.58)player.y=Math.max(player.y,.405);
+        else if(dx<.76&&dz>=1.58&&dz<2)player.y=Math.max(player.y,.215);
+        else player.z=shelterOrigin[2]+2.48;
+        this.sync(player,body);body.vertical=0;
+      }
+      this.world.step();
+    }
+  }
   private add(player:Player):Body {
     const body=this.world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(player.x,player.y+centerHeight,player.z));
-    const collider=this.world.createCollider(RAPIER.ColliderDesc.capsule(.25,.29).setCollisionGroups(bodyGroup),body);
+    const collider=this.world.createCollider(RAPIER.ColliderDesc.capsule(.31,.43).setCollisionGroups(bodyGroup),body);
     const record={body,collider,vertical:0,jumpHeld:false,exposed:0};
     this.bodies.set(player,record);
     return record;
@@ -68,6 +85,7 @@ export class Physics {
     if(record){this.sync(p,record);record.vertical=0;}
   }
   move(p:Player,input:Drive,progress:Progress):string|undefined {
+    this.syncProgress(progress);
     const record=this.bodies.get(p)??this.add(p);
     const bodyPosition=record.body.translation();
     if(Math.hypot(bodyPosition.x-p.x,bodyPosition.y-p.y-centerHeight,bodyPosition.z-p.z)>.4) {

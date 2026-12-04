@@ -29,6 +29,7 @@ public final class MainActivity extends Activity {
     private static final String GAME_URL = "http://" + GAME_HOST + "/";
     private static final int BACKGROUND = Color.rgb(23, 29, 27);
     private WebView game;
+    private Nearby nearby;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -66,6 +67,8 @@ public final class MainActivity extends Activity {
         settings.setUseWideViewPort(true);
         settings.setSupportZoom(false);
         game.setWebViewClient(new GameClient());
+        nearby = new Nearby(this, game);
+        game.addJavascriptInterface(nearby, "LittleUnitsNearby");
         frame.addView(game, new FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         game.loadUrl(GAME_URL);
@@ -134,7 +137,14 @@ public final class MainActivity extends Activity {
     }
 
     @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (nearby != null) nearby.permissionsChanged(requestCode);
+    }
+
+    @Override
     protected void onDestroy() {
+        if (nearby != null) nearby.dispose();
         if (game != null) {
             ((FrameLayout) game.getParent()).removeView(game);
             game.destroy();

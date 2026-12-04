@@ -1,3 +1,7 @@
+import { NearbyRoom } from './nearby-room.js';
+import { translator, translateTree, missionNotes } from './language.js';
+import { floorBounds, regionSolids } from '../shared/layout.js';
+import { FrameClock } from './frame-rate.js';
 import './style.css';
 import type { Room } from 'colyseus.js';
 import { chapters, colors, emotes, expressions, finales, raceRoute, regions, stationsFor } from '../shared/campaign.js';
@@ -15,9 +19,10 @@ import { audioOn, audioVolume, cue } from './audio.js';
 const el=<T extends HTMLElement=HTMLElement>(id:string)=>document.getElementById(id) as T;
 const button=(id:string)=>el<HTMLButtonElement>(id);
 const hide=(id:string,hidden:boolean)=>{el(id).hidden=hidden;};
-const text=(id:string,value:string)=>{const element=el(id);if(element.textContent!==value) element.textContent=value;};
+const text=(id:string,value:string)=>{const element=el(id);value=tr(value);if(element.textContent!==value) element.textContent=value;};
 const safe=(value:string)=>value.replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[char]!);
 const prefs=prefsRead();
+const tr=(value:string)=>translator(value,prefs.language);
 const android=import.meta.env.MODE==='android';
 const remoteDefault=(import.meta.env.VITE_MULTIPLAYER_URL as string|undefined) ||
   (android?'':import.meta.env.DEV?location.protocol+'//'+location.hostname+':2567':location.origin);
@@ -38,21 +43,27 @@ let saveReadable=true;
 let progress=newProgress();
 let player=newPlayer();
 let others=new Map<string,Player>();
-let room:Room|null=null;
+let room:Room|NearbyRoom|null=null;
 let multiplayer=false;
 let roomCode='';
 let connecting=false;
 let rejoinGeneration=0;
 let awaitedFrame=false;
 let lastTime=0;
+const renderClock=new FrameClock();
 let worldTime=0;
 let frameBudget=0;
 let netBudget=0;
+let networkFrameAt=0;
+let pendingJump=false;
 let toastTimer=0;
 let regionTimer=0;
 let saveStatus='';
 let mapRegion=0;
 let coopMessage='';
+let nearbyMode:'wifi'|'bluetooth'='wifi';
+let devices:{address:string;name:string}[]=[];
+const localMultiplayer=android;
 const displayedRegions=surveyChapters.map(index=>chapters[index].region);
 
 const input=new Input(prefs,()=>!title&&!panel&&ready,code=>{
@@ -65,12 +76,21 @@ const input=new Input(prefs,()=>!title&&!panel&&ready,code=>{
   if(title||panel) return;
   if(code===prefs.interact) interact();
   if(code==='KeyJ') openPanel('journal');
+  if(code==='Minus') input.zoom(.55);
+  if(code==='Equal') input.zoom(-.55);
   if(code==='KeyM') openPanel('map');
   if(code==='KeyI') openPanel('inventory');
   if(code==='KeyR') openPanel('emotes');
   if(code==='KeyC') input.orient();
 });
 
+function refreshLanguage(){
+  document.documentElement.lang=prefs.language;
+  translateTree(el('title'),tr);
+  translateTree(el('world'),tr,true);
+  translateTree(el('hud'),tr,true);
+  if(!title){hud();const region=regions[chapters[locationChapter(progress)].region];text('region-name',region.name);text('region-sub',region.subtitle);}
+}
 function notify(value:string) {
   if(!value) return;
   text('toast',value);hide('toast',false);
@@ -92,7 +112,7 @@ function announceRegion(){
 }
 function hud() {
   const chapter=chapters[progress.chapter];
-  text('chapter','CHAPTER '+String(progress.chapter+1).padStart(2,'0')+' / 08');
+  text('chapter',tr('CHAPTER')+' '+String(progress.chapter+1).padStart(2,'0')+' / 08');
   text('mission-title',chapter.title);
   text('objective',progress.ending?'Expedition complete. Revisit districts from the world map.':chapter.hints[progress.step]);
   const charge=Math.round(player.battery/batteryCapacity(progress)*100);
@@ -104,10 +124,11 @@ function hud() {
   text('action-key',keyLabel[prefs.interact]);
   text('action-label',verb);
   text('action-name',location?.label??'RC Cart');
+  text('mission-step',progress.ending?'':(progress.step+1)+'/'+chapter.steps.length);
   text('touch-action',player.vehicle&&!location?'EXIT':location?location.verb==='pulse'?'PULSE':location.verb==='magnet'?'PULL':'ACT':'ACT');
   button('touch-action').disabled=!verb;
   hide('squad',!multiplayer);
-  if(multiplayer) text('squad',room?'CODE '+roomCode+' · '+(1+[...others.values()].filter(p=>p.online).length)+'/4':'RECONNECTING…');
+  if(multiplayer) text('squad',room?(room instanceof NearbyRoom?'':tr('CODE')+' '+roomCode+' · ')+(1+[...others.values()].filter(p=>p.online).length)+'/4':'RECONNECTING…');
   hide('race-hud',!player.race);
   if(player.race) text('race-hud',(player.race.gate+1)+' / '+raceRoute(player.race.station).length+'   ·   '+player.race.time.toFixed(1)+' s');
 }
@@ -191,21 +212,43 @@ function mapMarkup() {
   const same=id===current,region=regions[id];
   const dots=same?stationsFor(locationChapter(progress)).filter(site=>!site.secret&&!progress.collected.includes(site.id)):[];
   const marker=(x:number,z:number,ours:boolean)=>'<circle cx="'+x+'" cy="'+z+'" r="'+(ours?.34:.29)+'" fill="'+(ours?'#e9ead6':'#94bda6')+'"><title>'+(ours?'Your unit':'Squad unit')+'</title></circle>';
-  const rects=region.solids.map(({p,size})=>'<rect x="'+(p[0]-size[0]/2)+'" y="'+(p[2]-size[2]/2)+'" width="'+size[0]+'" height="'+size[2]+'" fill="#5b6255"/>').join('');
+  const rects=regionSolids(id,same&&progress.activated.includes('base')).slice(4).map(({p,size})=>'<rect x="'+(p[0]-size[0]/2)+'" y="'+(p[2]-size[2]/2)+'" width="'+size[0]+'" height="'+size[2]+'" fill="#5b6255"/>').join('');
   const pins=dots.map(site=>'<rect x="'+(site.p[0]-.24)+'" y="'+(site.p[2]-.24)+'" width=".48" height=".48" fill="'+(site.id===goal(progress)?'#f1bc78':'#7e8979')+'"><title>'+safe(site.label)+'</title></rect>').join('');
   return '<div class="map-links">'+displayedRegions.map((key,i)=>'<button data-map="'+i+'" aria-pressed="'+(i===mapRegion)+'">'+safe(regions[key].name.replace('The ',''))+'</button>').join('')+'</div>'
-    +'<div class="map-wrap"><svg role="img" aria-label="'+safe(region.name)+' floor plan" viewBox="-12 -13 24 25"><rect x="-11" y="-12" width="22" height="23" fill="#27362a" stroke="#71806c" stroke-width=".1"/>'
+    +'<div class="map-wrap"><svg role="img" aria-label="'+safe(region.name)+' floor plan" viewBox="-19.4 -16 38.8 32"><rect x="'+floorBounds.left+'" y="'+floorBounds.back+'" width="'+(floorBounds.right-floorBounds.left)+'" height="'+(floorBounds.front-floorBounds.back)+'" fill="#27362a" stroke="#71806c" stroke-width=".1"/>'
     +'<path d="M-11 0h22M0-12v23M-11-6h22M-11 6h22" fill="none" stroke="#65735d" stroke-opacity=".38" stroke-width=".07" stroke-dasharray=".3 .25"/>'+rects+pins+
     (same?marker(player.x,player.z,true)+[...others.values()].filter(p=>p.online).map(p=>marker(p.x,p.z,false)).join(''):'')+'</svg></div><p>'+safe(region.subtitle)+(same?' · Amber marks your current objective.':'')+'</p>'+
     (progress.ending&&!same?'<button data-action="travel">Travel to '+safe(region.name.replace(/^The /,''))+'</button>':'');
 }
 function renderPanel(){
+  drawPanel();
+  translateTree(el('panel-content'),tr);
+}
+function drawPanel(){
   const content=el('panel-content');
+  el('close').setAttribute('aria-label',tr('Close'));
   const [tag,heading]=panelTitles[panel];
   text('panel-tag',tag);text('panel-title',panel==='ending'&&progress.ending?finales[progress.ending].title:heading);
   const makeButton=(name:string,actName:string,primary=false)=>'<button '+(primary?'class="primary" ':'')+'data-action="'+actName+'">'+name+'</button>';
   const nav=(name:string,id:string)=>'<button data-panel="'+id+'">'+name+'</button>';
   if(panel==='multiplayer'){
+    if(localMultiplayer){
+      content.innerHTML='<div class="network-tabs"><button data-link="wifi" aria-pressed="'+(nearbyMode==='wifi')+'">Wi-Fi / hotspot</button>'+
+        '<button data-link="bluetooth" aria-pressed="'+(nearbyMode==='bluetooth')+'">Bluetooth</button></div>'+
+        (nearbyMode==='wifi'
+          ?'<p>Connect both phones to the same Wi-Fi or hotspot. The host shares its room code from Pause.</p>'
+          :'<p>Pair the phones in Android Bluetooth settings before joining. The host creates the room first.</p>')+
+        '<button class="primary" data-action="nearby-host">Host nearby game</button>'+
+        (nearbyMode==='wifi'
+          ?'<form id="nearby-join" class="panel-row"><label class="grow">Room code<input id="nearby-code" placeholder="192.168.1.4:42000/123456" spellcheck="false" required></label><button>Join room</button></form>'
+          :'<button data-action="nearby-scan">List paired phones</button>'+
+            '<label>Paired phone<select id="nearby-device">'+devices.map(d=>'<option value="'+safe(d.address)+'">'+safe(d.name)+'</option>').join('')+'</select></label>'+
+            '<button data-action="nearby-join"'+(devices.length?'':' disabled')+'>Join room</button>')+
+        '<p class="form-status" id="connection-status" role="status"></p>';
+      el('nearby-join')?.addEventListener('submit',event=>{event.preventDefault();void connectNearby(false);});
+      text('connection-status',coopMessage);
+      return;
+    }
     content.replaceChildren(el<HTMLTemplateElement>('multiplayer-template').content.cloneNode(true));
     const address=el<HTMLInputElement>('server-address');
     address.value=localStorage.getItem('lu:server')||remoteDefault;
@@ -222,13 +265,16 @@ function renderPanel(){
   }
   if(panel==='pause'){
     content.innerHTML='<p>'+ (multiplayer?'Room '+safe(roomCode)+' · The expedition keeps running.':'Your solo expedition is paused.')+'</p><div class="panel-row">'+
-      makeButton('Resume','close',true)+(multiplayer?makeButton('Copy room code','copy'):makeButton('Save checkpoint','save')+makeButton('Load checkpoint','reload'))+
+      makeButton('Resume','close',true)+(multiplayer?(roomCode==='Bluetooth'?'':makeButton('Copy room code','copy')):makeButton('Save checkpoint','save')+makeButton('Load checkpoint','reload'))+
       '</div><div class="panel-row">'+nav('Settings','settings')+nav('Customize','customize')+nav('Journal','journal')+nav('Controls','help')+'</div>'+makeButton('Main menu','title')+
       '<p class="form-status" id="pause-status" role="status"></p>';
     return;
   }
   if(panel==='settings'){
-    content.innerHTML='<label>Graphics preset<select data-pref="quality">'+choiceList(['Low','Medium','High','Ultra'],prefs.quality)+'</select></label>'+
+    content.innerHTML='<div class="settings-pair"><label>Language<select data-pref="language">'+
+      '<option value="id"'+(prefs.language==='id'?' selected':'')+'>Bahasa Indonesia</option><option value="en"'+(prefs.language==='en'?' selected':'')+'>English</option></select></label>'+
+      '<label>Frame rate <output id="fps-current">—</output><select data-pref="fps" aria-label="Frame rate">'+[30,60,0].map(rate=>'<option value="'+rate+'"'+(prefs.fps===rate?' selected':'')+'>'+(rate?rate+' FPS':'Unlimited')+'</option>').join('')+'</select></label></div>'+
+      '<label>Graphics preset<select data-pref="quality">'+choiceList(['Low','Medium','High','Ultra'],prefs.quality)+'</select></label>'+
       '<label>Camera sensitivity<input type="range" data-pref="sensitivity" min=".35" max="2.2" step=".05" value="'+prefs.sensitivity+'"></label>'+
       '<label>Audio volume<input type="range" data-pref="volume" min="0" max="1" step=".05" value="'+prefs.volume+'"></label>'+
       '<div class="panel-row"><label class="grow">Interact<select data-pref="interact">'+['KeyE','KeyF','Enter'].map(key=>'<option value="'+key+'"'+(prefs.interact===key?' selected':'')+'>'+keyLabel[key]+'</option>').join('')+'</select></label>'+
@@ -243,16 +289,18 @@ function renderPanel(){
     return;
   }
   if(panel==='help'){
-    content.innerHTML='<ul><li><strong>Move:</strong> WASD or arrow keys. Hold Shift to sprint.</li><li><strong>Look:</strong> Drag to orbit, scroll to zoom, or press C to reset.</li><li><strong>Jump:</strong> '+keyLabel[prefs.jump]+'.</li><li><strong>Use the nearby action:</strong> '+keyLabel[prefs.interact]+' activates the indicated tool, terminal, or conversation.</li><li><strong>Touch:</strong> Left stick to move, drag the right side to look, and use Run, Act, and Jump. Settings can swap sides.</li><li><strong>Field panels:</strong> M map, J journal, I inventory, R signals, Esc pause.</li></ul>';
+    content.innerHTML='<ul><li><strong>Move:</strong> WASD or arrow keys. Hold Shift to sprint.</li><li><strong>Look:</strong> Drag to orbit, scroll to zoom, or press C to reset.</li><li><strong>Jump:</strong> '+keyLabel[prefs.jump]+'.</li><li><strong>Use the nearby action:</strong> '+keyLabel[prefs.interact]+' activates the indicated tool, terminal, or conversation.</li><li><strong>Touch:</strong> Use the stick to move and drag the right side to look. Pinch or swipe the zoom bar to change distance.</li><li><strong>Field panels:</strong> M map, J journal, I inventory, R signals, Esc pause.</li></ul>';
     return;
   }
   if(panel==='map'){content.innerHTML=mapMarkup();return;}
   if(panel==='journal'){
+    const note=missionNotes[progress.chapter][progress.step];
+
     const found=Object.values(regions).flatMap(region=>region.stations).filter(site=>site.secret&&progress.collected.includes(site.id));
     const chaptersList=chapters.map((chapter,i)=>'<li class="'+(i<progress.chapter||progress.ending?'journal-done':'')+'" aria-current="'+(i===progress.chapter&&!progress.ending)+'">'+safe(chapter.title)+'</li>').join('');
     const archives=found.length?'<ul>'+found.map(site=>'<li>'+safe(site.text??site.label)+'</li>').join('')+'</ul>':'<p>Explore beyond the marked route to find archive logs.</p>';
     content.innerHTML='<ol>'+chaptersList+'</ol><p class="status-line">'+safe(progress.ending?finales[progress.ending].title:chapters[progress.chapter].hints[progress.step])+'</p>'+
-      (progress.ending?makeButton('Read ending','ending'):'')+'<strong>Archive logs '+found.length+' / 6</strong>'+archives;
+      (progress.ending?makeButton('Read ending','ending'):'<p class="mission-detail">'+safe(tr(note))+'</p>')+'<strong>Archive logs '+found.length+' / 6</strong>'+archives;
     return;
   }
   if(panel==='inventory'){
@@ -290,23 +338,32 @@ interface Frame { progress:Progress; players:Record<string,Player>; time:number 
 function appearance() {
   if(room) room.send('appearance',{color:prefs.color,expression:prefs.expression});
 }
-function setRoom(active:Room,address:string,generation:number){
+function setRoom(active:Room|NearbyRoom,address:string,generation:number){
   room=active;
   roomCode=active.roomId;
   multiplayer=true;
   awaitedFrame=true;
-  sessionStorage.setItem('lu:rejoin',JSON.stringify({token:active.reconnectionToken,address}));
+  if(!(active instanceof NearbyRoom)) sessionStorage.setItem('lu:rejoin',JSON.stringify({token:active.reconnectionToken,address}));
   active.onMessage('expedition',(key:string)=>{
     if(typeof key==='string'&&/^[0-9a-f]{48}$/.test(key)) localStorage.setItem('lu:expedition:'+address,key);
   });
+  let nearbySaved='';
   active.onMessage('frame',(frame:Frame)=>{
     if(room!==active) return;
     const own=frame.players[active.sessionId];
     if(!own) return;
     const oldChapter=locationChapter(progress), oldEnding=progress.ending;
     progress=frame.progress;
+    if(active instanceof NearbyRoom&&active.sessionId==='host') {
+      const snapshot=JSON.stringify(progress);
+      if(snapshot!==nearbySaved) {
+        nearbySaved=snapshot;
+        void writeSave(progress,'nearby').catch(()=>{});
+      }
+    }
     others=new Map(Object.entries(frame.players).filter(([id])=>id!==active.sessionId));
     worldTime=frame.time;
+    networkFrameAt=performance.now();
     if(title||awaitedFrame||oldChapter!==locationChapter(progress)) {
       physics.remove(player);
       player=own;
@@ -330,6 +387,10 @@ function setRoom(active:Room,address:string,generation:number){
     if(room!==active||generation!==rejoinGeneration) return;
     room=null;
     input.clear();
+    if(active instanceof NearbyRoom){
+      toTitle();openPanel('multiplayer');connectionStatus('nearby-disconnected');
+      return;
+    }
     if(code!==4000) {
       notify('Connection interrupted. Rejoining the expedition…');
       void retry(address,active.reconnectionToken,generation);
@@ -339,6 +400,7 @@ function setRoom(active:Room,address:string,generation:number){
   appearance();
 }
 async function retry(address:string,token:string,generation:number){
+  if(android)return;
   for(let attempt=0;attempt<7&&rejoinGeneration===generation;attempt++){
     await new Promise<void>(resolve=>window.setTimeout(resolve,1000+attempt*480));
     if(rejoinGeneration!==generation)return;
@@ -354,8 +416,34 @@ async function retry(address:string,token:string,generation:number){
   sessionStorage.removeItem('lu:rejoin');
   openPanel('multiplayer');connectionStatus('The reconnect window expired. Join with your room code or resume the saved expedition.');
 }
-async function connect(kind:'host'|'join'|'resume-room'|'reconnect'){
+async function connectNearby(host:boolean){
   if(connecting||!ready)return;
+  const address=host?'':nearbyMode==='wifi'?el<HTMLInputElement>('nearby-code').value.trim():el<HTMLSelectElement>('nearby-device').value;
+  if(!host&&nearbyMode==='wifi'&&!/^\d{1,3}(\.\d{1,3}){3}:\d{1,5}\/\d{6}$/.test(address)){
+    connectionStatus('nearby-code');return;
+  }
+  connecting=true;connectionStatus('Connecting…');
+  const generation=++rejoinGeneration;
+  try {
+    const previous=host?await readSave('nearby').catch(()=>null):null;
+    const joined=await NearbyRoom.open(nearbyMode,host,address,previous??undefined);
+    if(generation!==rejoinGeneration){void joined.leave();return;}
+    setRoom(joined,'',generation);
+  } catch(error) {
+    if(generation===rejoinGeneration)connectionStatus(error instanceof Error?error.message:'nearby-connection');
+  } finally {connecting=false;}
+}
+window.addEventListener('little-units-nearby',event=>{
+  const value=(event as CustomEvent<{kind:string;value:string;ticket:number}>).detail;
+  if(value.kind==='devices'){
+    try {devices=JSON.parse(value.value);}catch {devices=[];}
+    if(panel==='multiplayer')renderPanel();
+    if(!devices.length)connectionStatus('nearby-no-devices');
+  }
+  if(value.kind==='error'&&value.ticket===-1)connectionStatus(value.value);
+});
+async function connect(kind:'host'|'join'|'resume-room'|'reconnect'){
+  if(android||connecting||!ready)return;
   audioOn(prefs.volume);
   let address=el<HTMLInputElement>('server-address').value.trim().replace(/\/$/,'')||remoteDefault;
   let token='';
@@ -389,6 +477,10 @@ async function connect(kind:'host'|'join'|'resume-room'|'reconnect'){
 document.addEventListener('click',event=>{
   const target=(event.target as Element).closest<HTMLButtonElement>('button');
   if(!target||target.disabled)return;
+  if(target.dataset.link==='wifi'||target.dataset.link==='bluetooth'){
+    if(connecting)return;
+    nearbyMode=target.dataset.link;coopMessage='';renderPanel();return;
+  }
   if(target.dataset.map!==undefined){mapRegion=Number(target.dataset.map);renderPanel();return;}
   const panelName=target.dataset.panel;
   if(panelName){audioOn(prefs.volume);cue('select');openPanel(panelName);return;}
@@ -406,10 +498,15 @@ document.addEventListener('click',event=>{
     return;
   }
   if(name==='copy'){
-    if(navigator.clipboard) void navigator.clipboard.writeText(roomCode).then(()=>text('pause-status','Room code copied.')).catch(()=>text('pause-status','Room code: '+roomCode));
+    if(room instanceof NearbyRoom&&window.LittleUnitsNearby){
+      window.LittleUnitsNearby.copyCode(roomCode);
+      text('pause-status','Room code copied.');
+    } else if(navigator.clipboard) void navigator.clipboard.writeText(roomCode).then(()=>text('pause-status','Room code copied.')).catch(()=>text('pause-status','Room code: '+roomCode));
     else text('pause-status','Room code: '+roomCode);
     return;
   }
+  if(name==='nearby-host'||name==='nearby-join'){void connectNearby(name==='nearby-host');return;}
+  if(name==='nearby-scan'){window.LittleUnitsNearby?.paired();return;}
   if(name==='host'||name==='resume-room'||name==='reconnect'){void connect(name);return;}
   if(name==='travel'){closePanel();perform({id:String(surveyChapters[mapRegion]),kind:'travel'});return;}
   if(name==='ending'){openPanel('ending');return;}
@@ -419,6 +516,8 @@ document.addEventListener('click',event=>{
 el('panel-content').addEventListener('input',event=>{
   const target=event.target as HTMLInputElement|HTMLSelectElement;
   switch(target.dataset.pref) {
+    case 'fps':applyPrefs('fps',target.value==='60'?60:target.value==='0'?0:30);window.LittleUnitsNearby?.frameRate(prefs.fps);break;
+    case 'language':applyPrefs('language',target.value==='id'?'id':'en');refreshLanguage();renderPanel();break;
     case 'quality':applyPrefs('quality',Number(target.value));break;
     case 'volume':applyPrefs('volume',Number(target.value));break;
     case 'sensitivity':applyPrefs('sensitivity',Number(target.value));break;
@@ -438,14 +537,15 @@ el('overlay').addEventListener('keydown',event=>{
 });
 function frame(now:number){
   requestAnimationFrame(frame);
-  if(document.hidden){lastTime=now;return;}
-  if(title&&lastTime&&now-lastTime<29)return;
+  if(document.hidden){lastTime=now;renderClock.reset();return;}
   const dt=Math.min(.25,(now-(lastTime||now-16.6))/1000);
   lastTime=now;
   if(!ready)return;
   const playing=!title&&!panel;
+  if(!playing)pendingJump=false;
   if(!title&&(playing||multiplayer)){
     const current:Drive=playing?input.read():neutral;
+    pendingJump ||= current.jump;
     if(multiplayer){
       netBudget+=dt;
       if(netBudget>.045||current.jump){room?.send('input',current);netBudget=0;}
@@ -454,8 +554,10 @@ function frame(now:number){
     while(frameBudget>=fixedStep){
       if(!multiplayer||room){
         const wasGrounded=player.grounded;
-        const result=physics.move(player,current,progress);
-        if(current.jump&&wasGrounded&&!player.grounded) cue('jump');
+        const jumped=current.jump||pendingJump;
+        pendingJump=false;
+        const result=physics.move(player,{...current,jump:jumped},progress);
+        if(jumped&&wasGrounded&&!player.grounded) cue('jump');
         if(result&&!multiplayer)notify(result);
         if(!multiplayer){
           const completed=tickRace(progress,player,fixedStep);
@@ -467,11 +569,16 @@ function frame(now:number){
       frameBudget-=fixedStep;
     }
   }
+  const draw=renderClock.take(now,prefs.fps);
+  if(draw===null)return;
   if(!title) hud();
-  view.render(dt,title?now/1000:worldTime,progress,player,others,input.radius,input.rotation,input.pitch,title);
+  if(panel==='settings') text('fps-current',renderClock.actual?renderClock.actual+' FPS':'—');
+  view.render(draw,title?now/1000:worldTime+(multiplayer?Math.min(.11,Math.max(0,now-networkFrameAt)/1000):0),progress,player,others,input.radius,input.rotation,input.pitch,title,prefs.fps);
 }
 async function boot(){
   document.body.classList.toggle('left-hand',prefs.leftHand);
+  refreshLanguage();
+  window.LittleUnitsNearby?.frameRate(prefs.fps);
   try {
     const results=await Promise.allSettled([loadRobot(),initPhysics(),readSave()]);
     if(results[0].status==='rejected')throw results[0].reason;

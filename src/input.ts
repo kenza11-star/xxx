@@ -8,9 +8,9 @@ export class Input {
   private keys=new Set<string>();
   private movement={x:0,z:0};
   private moveId:number|null=null;
-  private lookId:number|null=null;
-  private lookX=0;
-  private lookY=0;
+  private look=new Map<number,{x:number;y:number}>();
+  private zoomId:number|null=null;
+  private zoomY=0;
   private touchJump=false;
   private touchSprint=false;
   private jumpQueued=false;
@@ -50,23 +50,52 @@ export class Input {
     for(const selector of ['#world','#look']){
       const canvas=document.querySelector<HTMLElement>(selector)!;
       canvas.addEventListener('pointerdown',event=>{
-        if(!this.active()||this.lookId!==null||(event.pointerType==='mouse'&&event.button!==0)) return;
-        canvas.setPointerCapture(event.pointerId);this.lookId=event.pointerId;this.lookX=event.clientX;this.lookY=event.clientY;
+        if(!this.active()||this.look.size>=2||(event.pointerType==='mouse'&&event.button!==0)) return;
+        canvas.setPointerCapture(event.pointerId);
+        this.look.set(event.pointerId,{x:event.clientX,y:event.clientY});
       });
       canvas.addEventListener('pointermove',event=>{
-        if(!this.active()||event.pointerId!==this.lookId) return;
-        this.rotation-=(event.clientX-this.lookX)*.008*this.prefs.sensitivity;
-        this.pitch=Math.min(7,Math.max(1.35,this.pitch+(event.clientY-this.lookY)*.012*this.prefs.sensitivity));
-        this.lookX=event.clientX;this.lookY=event.clientY;
+        const previous=this.look.get(event.pointerId);
+        if(!this.active()||!previous)return;
+        const x=event.clientX,y=event.clientY;
+        if(this.look.size===2){
+          const other=[...this.look.entries()].find(([id])=>id!==event.pointerId)![1];
+          const before=Math.hypot(previous.x-other.x,previous.y-other.y);
+          const after=Math.hypot(x-other.x,y-other.y);
+          this.zoom((before-after)*.027);
+        }else{
+          this.rotation-=(x-previous.x)*.008*this.prefs.sensitivity;
+          this.pitch=Math.min(7,Math.max(1.35,this.pitch+(y-previous.y)*.012*this.prefs.sensitivity));
+        }
+        this.look.set(event.pointerId,{x,y});
       });
       for(const type of ['pointerup','pointercancel','lostpointercapture']) canvas.addEventListener(type,event=>{
-        if((event as PointerEvent).pointerId===this.lookId) this.lookId=null;
+        this.look.delete((event as PointerEvent).pointerId);
       });
       canvas.addEventListener('wheel',event=>{
         if(!this.active())return;
-        event.preventDefault();this.radius=Math.min(9.2,Math.max(3.4,this.radius+event.deltaY*.006));
+        event.preventDefault();this.zoom(event.deltaY*.006);
       },{passive:false});
     }
+    const zoom=document.querySelector<HTMLElement>('#touch-zoom')!;
+    zoom.addEventListener('keydown',event=>{
+      if(!['ArrowUp','ArrowDown','Home','End'].includes(event.key)||!this.active())return;
+      event.preventDefault();event.stopPropagation();
+      this.zoom(event.key==='Home'?-10:event.key==='End'?10:event.key==='ArrowUp'?-.45:.45);
+    });
+    zoom.addEventListener('pointerdown',event=>{
+      if(!this.active()||this.zoomId!==null)return;
+      zoom.setPointerCapture(event.pointerId);
+      this.zoomId=event.pointerId;this.zoomY=event.clientY;
+    });
+    zoom.addEventListener('pointermove',event=>{
+      if(event.pointerId!==this.zoomId||!this.active())return;
+      this.zoom((event.clientY-this.zoomY)*.046);
+      this.zoomY=event.clientY;
+    });
+    for(const type of ['pointerup','pointercancel','lostpointercapture']) zoom.addEventListener(type,event=>{
+      if((event as PointerEvent).pointerId===this.zoomId)this.zoomId=null;
+    });
     const bind=(id:string,update:(down:boolean)=>void)=>{
       const el=document.getElementById(id)!;
       el.addEventListener('pointerdown',event=>{if(this.active()){el.setPointerCapture(event.pointerId);update(true);}});
@@ -76,11 +105,15 @@ export class Input {
     bind('touch-sprint',down=>{this.touchSprint=down;});
   }
   clear() {
-    this.keys.clear();this.movement={x:0,z:0};this.moveId=null;this.lookId=null;
+    this.keys.clear();this.movement={x:0,z:0};this.moveId=null;this.look.clear();this.zoomId=null;
     this.touchJump=false;this.touchSprint=false;this.jumpQueued=false;
     document.querySelector<HTMLElement>('#stick')!.style.transform='';
   }
-  orient(){this.rotation=0;this.pitch=4.15;this.radius=6.5;}
+  zoom(delta:number){
+    this.radius=Math.min(10,Math.max(3.1,this.radius+delta));
+    document.getElementById('touch-zoom')?.setAttribute('aria-valuenow',this.radius.toFixed(2));
+  }
+  orient(){this.rotation=0;this.pitch=4.15;this.zoom(6.5-this.radius);}
   read():Drive {
     const k=(a:string,b:string)=>Number(this.keys.has(a)||this.keys.has(b));
     const localX=k('KeyD','ArrowRight')-k('KeyA','ArrowLeft')+this.movement.x;

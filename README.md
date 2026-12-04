@@ -4,7 +4,12 @@ Little Units is a third-person 3D adventure for one to four robots in an oversiz
 
 ## Android APK
 
-The Android build bundles the campaign and all of its assets. Solo play works from the first launch without internet. The app opens in landscape, and its checkpoints are stored separately from browser checkpoints. Multiplayer still needs a reachable Little Units server. Enter its HTTPS address or the local hotspot address in the Multiplayer panel.
+The Android build bundles the campaign and all of its assets. Solo play works from the first launch without internet. The app opens in landscape, and its checkpoints are stored separately from browser checkpoints. Android co-op connects directly to the device that creates the room. A room supports up to four players and one connection type at a time. The host runs the shared physics and saves its co-op checkpoint on that phone. Keep the host app open while playing. All players need the same Android game version.
+
+- **Wi-Fi / hotspot:** Connect to the same local network. One phone chooses **Mabar → Wi-Fi / hotspot → Buat ruang**. It can share the address and PIN shown under **Jeda → Salin kode ruang**. Other players paste the complete code and choose **Gabung**.
+- **Bluetooth:** Pair the phones in Android settings first. In the game, the host chooses **Mabar → Bluetooth → Buat ruang**. Guests open the list of paired devices, choose the host, and join. Android 12+ may ask for Nearby Devices permission.
+
+Version 1.1 adds Indonesian and English, detailed mission directions in the journal, expanded playable rooms, and a selectable 30 FPS (default), 60 FPS, or device-limited unlimited render mode. Pinch on the camera side or slide the + / − control to zoom. Physics and network simulation retain their own clock.
 
 To build an installable APK directly, use Node.js 22+, JDK 17+, the Android SDK Platform 35 and Build Tools 35.0.0. Set `ANDROID_HOME` to your SDK directory.
 

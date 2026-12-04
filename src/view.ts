@@ -1,3 +1,4 @@
+import { floorBounds, regionSolids } from '../shared/layout.js';
 import * as T from 'three';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
@@ -44,6 +45,7 @@ export class View {
   private cameraRay=new T.Ray();
   private cameraHit=new T.Vector3();
   private obstacles:T.Box3[]=[];
+  private shelterBuilt=false;
   private active=new Set<string>();
   private empty=new Set<string>();
   private lastActive:string[]=[];
@@ -125,7 +127,7 @@ export class View {
       this.hemisphere.color.setHex(region.tint).lerp(new T.Color(0xbfcdd2),.6);
       this.dust.visible=regionId!=='garden';
       this.region=regionId;
-      this.obstacles=region.solids.map(({p,size})=>new T.Box3().setFromCenterAndSize(new T.Vector3(...p),new T.Vector3(...size)));
+      this.refreshObstacles(regionId,false);
     }
     this.chapter=chapter;
     for(const npc of this.npcs) npc.dispose();
@@ -146,8 +148,17 @@ export class View {
     }
     if(title) this.camera.position.set(3.05,2.55,10.8);
   }
-  render(dt:number,time:number,progress:Progress,player:Player,others:Map<string,Player>,radius:number,rotation:number,pitch:number,title:boolean) {
+  private refreshObstacles(region:RegionId,built:boolean) {
+    this.shelterBuilt=built;
+    this.obstacles=regionSolids(region,built).map(({p,size,yaw})=>{
+      const bounds=new T.Box3().setFromCenterAndSize(new T.Vector3(),new T.Vector3(...size));
+      return bounds.applyMatrix4(new T.Matrix4().makeRotationY(yaw??0).setPosition(...p));
+    });
+  }
+  render(dt:number,time:number,progress:Progress,player:Player,others:Map<string,Player>,radius:number,rotation:number,pitch:number,title:boolean,frameLimit:number) {
     this.load(title?0:locationChapter(progress),title);
+    const built=this.region==='underground'&&progress.activated.includes('base');
+    if(this.region&&built!==this.shelterBuilt) this.refreshObstacles(this.region,built);
     const hero=title?this.menuPlayer:player;
     if(title) this.menuPlayer.yaw=.20+Math.sin(time*.47)*.16;
     this.leader.update(hero,dt,false,title);
@@ -203,8 +214,8 @@ export class View {
       this.camera.fov=close?58:51;
     }else{
       this.desired.set(hero.x+Math.sin(rotation)*radius,hero.y+pitch,hero.z+Math.cos(rotation)*radius);
-      this.desired.x=T.MathUtils.clamp(this.desired.x,-16.5,16.5);
-      this.desired.z=Math.max(this.desired.z,-14.35);
+      this.desired.x=T.MathUtils.clamp(this.desired.x,floorBounds.left+.25,floorBounds.right-.25);
+      this.desired.z=T.MathUtils.clamp(this.desired.z,floorBounds.back+.25,floorBounds.front-.25);
       this.focus.lerp(this.point.set(hero.x-Math.sin(rotation)*1.4,hero.y+.8,hero.z-Math.cos(rotation)*1.4),1-Math.exp(-dt*8.5));
       const distance=this.desired.distanceTo(this.focus);
       this.cameraRay.origin.copy(this.focus);
@@ -228,7 +239,7 @@ export class View {
     this.ratioTime+=dt;
     if(this.ratioTime>3&&this.samples>24) {
       const ceiling=Math.min(devicePixelRatio,fullDpr[this.quality]);
-      const ratio=this.fps<34?Math.max(.53,this.currentDpr-.11):this.fps>51?Math.min(ceiling,this.currentDpr+.055):this.currentDpr;
+      const ratio=this.fps<(frameLimit===30?27:46)?Math.max(.53,this.currentDpr-.11):this.fps>(frameLimit===30?29:55)?Math.min(ceiling,this.currentDpr+.055):this.currentDpr;
       if(ratio!==this.currentDpr) {
         this.currentDpr=ratio;this.renderer.setPixelRatio(ratio);this.composer?.setPixelRatio(ratio);
       }
