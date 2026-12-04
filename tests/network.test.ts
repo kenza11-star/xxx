@@ -58,7 +58,7 @@ test('four real clients share authoritative progress, reconnect and reopen a per
     await waitHost(frame=>Object.keys(frame.players).length===4);
     await assert.rejects(client.joinById(host.roomId));
     host.send('action',{id:'hatch',kind:'use'});
-    assert.equal((await waitHost(frame=>frame.time>.25)).progress.chapter,8);
+    assert.equal((await waitHost(frame=>frame.time>.25)).progress.chapter,13);
     const walk=setInterval(()=>host.send('input',{x:.21,z:-1}),42);
     try {await waitHost(frame=>frame.players[host.sessionId].z<6.7);} finally {clearInterval(walk);}
     host.send('input',{x:0,z:0});
@@ -128,6 +128,20 @@ test('four real clients share authoritative progress, reconnect and reopen a per
     assert.ok(rescue.progress.scrap>=3);
     assert.equal(rescue.players[partner.sessionId].cargo,false);
     assert.equal(rescue.players[carrier.sessionId].cargo,false);
+
+    const buildKey='b'.repeat(48);
+    await writeFile(join(vault,buildKey+'.json'),JSON.stringify(loadProgress({chapter:18,step:2})));
+    const builder=await client.create('expedition',{resumeKey:buildKey});
+    clients.push(builder);
+    const watchBuild=frames(builder);
+    const teammate=await new Client('http://127.0.0.1:'+port).joinById(builder.roomId);
+    clients.push(teammate);
+    const watchTeam=frames(teammate);
+    await watchBuild(frame=>Object.keys(frame.players).length===2);
+    teammate.send('action',{id:'charger',kind:'place',choice:'0,0,1'});
+    const placed=await watchBuild(frame=>frame.progress.workshop?.pieces.length===1);
+    assert.equal(placed.progress.workshop?.pieces[0].turn,1);
+    assert.equal((await watchTeam(frame=>frame.progress.workshop?.pieces.length===1)).progress.workshop?.bag.alloy,1);
   } finally {
     await Promise.allSettled(clients.map(room=>room.leave()));
     proc.kill('SIGTERM');

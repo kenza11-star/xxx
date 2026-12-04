@@ -1,3 +1,7 @@
+import { climate, courseVehicle, isV3, v3End, v3Start, vehicleDocks, weatherCache } from './expansion.js';
+import type { VehicleKind } from './expansion.js';
+import { baseStations, newMatch, newWorkshop, readWorkshop, workshopAction } from './workshop.js';
+import type { WorkshopSave } from './workshop.js';
 import { npcLocation } from './npc.js';
 import { allStations, challengeKinds, chapters, emotes, isV2, raceRoute, regions, spawn, stationsFor, v2End, v2Start } from './campaign.js';
 import type { Point } from './campaign.js';
@@ -12,18 +16,21 @@ export interface Progress {
   ending:''|'connect'|'free';
   visit:number|null;
   assistSince?:number;
+  workshop?:WorkshopSave;
   records:Partial<Record<string,number>>;
 }
 export interface Player {
   x:number; y:number; z:number; yaw:number; speed:number; battery:number;
   grounded:boolean; motion:string; expression:number; color:number;
   action:string; actionTime:number; vehicle:boolean; online:boolean; cargo:boolean;
+  finish?:number;
+  ride?:{id:string;kind:VehicleKind;seat:'driver'|'passenger'};
   race:{ gate:number; time:number; mode:'foot'|'cart'|'relay'; station:string }|null;
 }
 export interface Drive { x:number; z:number; jump:boolean; sprint:boolean }
 export interface Action { id:string; kind:string; choice?:string }
 export const neutral: Drive = {x:0,z:0,jump:false,sprint:false};
-export function newProgress(version:1|2=2):Progress { return {chapter:version===1?0:v2Start,step:0,collected:[],activated:[],scrap:0,upgrades:0,ending:'',visit:null,records:{}}; }
+export function newProgress(version:1|2|3=3):Progress { return {chapter:version===1?0:version===2?v2Start:v3Start,...(version===3?{workshop:newWorkshop()}:{}),step:0,collected:[],activated:[],scrap:0,upgrades:0,ending:'',visit:null,records:{}}; }
 export function newPlayer(x=0):Player {
   return {x,y:0,z:spawn[2],yaw:Math.PI,speed:0,battery:100,grounded:true,motion:'idle',expression:0,color:0,action:'',actionTime:0,vehicle:false,online:true,cargo:false,race:null};
 }
@@ -41,21 +48,32 @@ export function loadProgress(value:unknown):Progress {
       if(typeof time==='number'&&Number.isFinite(time)&&time>0) records[key]=time;
     }
   }
-  const ending=(chapter===7||chapter===v2End)&&(input.ending==='connect'||input.ending==='free')?input.ending:'';
+  const ending=(chapter===7||chapter===v2End||chapter===v3End)&&(input.ending==='connect'||input.ending==='free')?input.ending:'';
   const visit=ending&&Number.isInteger(input.visit)&&travelChapters(chapter).includes(input.visit!)?input.visit!:null;
   return {chapter,step:number(input.step,0,chapters[chapter].steps.length-1),collected:list(input.collected),
     activated:list(input.activated),scrap:number(input.scrap,0,999),upgrades:number(input.upgrades,0,3),
-    ending,visit,records};
+    ending,visit,records,...(isV3(chapter)?{workshop:readWorkshop(input.workshop)}:{})};
 }
 export const surveyChapters=[7,1,2,3,6,5] as const;
-export function travelChapters(chapter:number):readonly number[]{return isV2(chapter)?[8,1,9,11,12,5]:surveyChapters;}
+export function travelChapters(chapter:number):readonly number[]{return isV3(chapter)?[19,15,18,14,16,17]:isV2(chapter)?[8,1,9,11,12,5]:surveyChapters;}
 export function locationChapter(p:Progress){return p.ending&&p.visit!==null?p.visit:p.chapter;}
-export function batteryCapacity(p:Progress){return 100+10*p.upgrades;}
+export function batteryCapacity(p:Progress){return 100+10*p.upgrades+(p.workshop?.gear.includes('energy')?25:0);}
 export function goal(p:Progress):string { return chapters[p.chapter].steps[p.step]; }
 export function distance(a:Player,[x,y,z]:Point):number { return Math.hypot(a.x-x,(a.y-y)*1.6,a.z-z); }
+export function liveStations(p:Progress,time=0) {
+  const chapter=locationChapter(p);
+  const sites=stationsFor(chapter);
+  if(!isV3(chapter))return sites;
+  const active=climate(chapter,time,chapters[chapter].region).event;
+  return [...sites,...baseStations(p,chapter),...(active?[weatherCache(chapter)]:[])];
+}
 export function stationPosition(p:Progress,id:string,time=0,players:Iterable<Player>=[]):Point|undefined {
-  const site=stationsFor(locationChapter(p)).find(station=>station.id===id);
+  const site=liveStations(p,time).find(station=>station.id===id);
   if(!site)return;
+  if(site.verb==='vehicle'){
+    const driver=[...players].find(unit=>unit.online&&unit.ride?.id===id&&unit.ride.seat==='driver');
+    if(driver)return [driver.x,driver.y,driver.z];
+  }
   if(site.routine)return npcLocation(site,time,chapters[locationChapter(p)].region,p.activated.includes('blackout-assist'),p.assistSince);
   if(id==='rescue-cell'){
     const carrier=[...players].find(unit=>unit.online&&unit.cargo);
@@ -64,10 +82,10 @@ export function stationPosition(p:Progress,id:string,time=0,players:Iterable<Pla
   return site.moveTo && site.verb!=='climb' && p.activated.includes(id) ? site.moveTo : site.p;
 }
 export function nearby(p:Progress,player:Player,time=0,players:Iterable<Player>=[]) {
-  return stationsFor(locationChapter(p))
+  return liveStations(p,time)
     .filter(site=>!p.collected.includes(site.id)&& !(['magnet','push','deliver'].includes(site.verb)&&p.activated.includes(site.id))&&!(site.verb==='carry'&&(player.cargo||p.activated.includes(site.id))))
     .map(site=>({site,dist:distance(player,stationPosition(p,site.id,time,players)??site.p)}))
-    .filter(item=>item.dist<2.05)
+    .filter(item=>item.dist<(item.site.verb==='magnet'&&p.workshop?.gear.includes('magnet')?3.4:2.05))
     .sort((a,b)=>a.dist-b.dist)[0]?.site;
 }
 export function cleanDrive(value:unknown):Drive {
@@ -77,6 +95,17 @@ export function cleanDrive(value:unknown):Drive {
 }
 export function act(p:Progress,player:Player,all:Iterable<Player>,message:Action,time=0):string {
   const {id,kind,choice}=message;
+  const units=[...all];
+  const chapter=locationChapter(p);
+  const workshop=workshopAction(p,player,units,message,chapter);
+  if(workshop!==undefined)return workshop;
+  if(kind==='kick'){
+    const ball=chapter===18?p.workshop?.football:undefined;
+    if(!ball||ball.remaining<=0||player.vehicle||player.y>.5||Math.hypot(player.x-ball.x,player.z-ball.z)>1.25)return 'Move close to the football first.';
+    const vx=ball.x-player.x,vz=ball.z-player.z,len=Math.max(.15,Math.hypot(vx,vz));
+    ball.vx=vx/len*6.8;ball.vz=vz/len*6.8;player.action='push';player.actionTime=.4;
+    return 'Kick';
+  }
   if(kind==='checkpoint'){
     if(!player.race||challengeKinds[player.race.station]!=='puzzle'||!atCheckpoint(player,player.race))return 'Approach the active circuit checkpoint.';
     return advanceRace(p,player);
@@ -97,12 +126,26 @@ export function act(p:Progress,player:Player,all:Iterable<Player>,message:Action
     player.action=id; player.actionTime=2.6;
     return 'Signal sent · '+id;
   }
-  if(kind==='exit'&&player.vehicle){ player.vehicle=false; player.race=null; return 'Back on foot.'; }
-  const site=stationsFor(locationChapter(p)).find(item=>item.id===id);
+  if(kind==='exit'&&player.vehicle){
+    if(player.ride&&(player.y>.75||player.ride.kind==='skiff'&&player.x>11.25))return 'Return to the dock or lower the vehicle before exiting.';
+    if(player.ride?.seat==='driver')for(const unit of units)if(unit!==player&&unit.ride?.id===player.ride.id){
+      delete unit.ride;unit.vehicle=false;unit.race=null;
+    }
+    if(player.ride?.kind==='skiff')player.x=9.7;
+    if(player.ride?.kind==='truck')player.cargo=false;
+    delete player.ride;player.vehicle=false;player.race=null;player.action='exit';player.actionTime=.35;
+    return 'Back on foot.';
+  }
+  const site=liveStations(p,time).find(item=>item.id===id);
   if(id==='rescue-fin'&&!p.activated.includes('rescue-dock'))return 'FIN-06 needs power before it can talk.';
   if(id==='lab-npc'&&!p.activated.includes('lab-fuse'))return 'Open the service gate first.';
   const position=stationPosition(p,id,time,all);
-  if(!site || !position || distance(player,position)>2.15 || kind!==site.verb) return 'Move closer and use the indicated action.';
+  if(!site || !position || distance(player,position)>(kind==='magnet'&&p.workshop?.gear.includes('magnet')?3.5:2.15) || kind!==site.verb) return 'Move closer and use the indicated action.';
+  if(id==='v3-football'&&p.workshop&&kind==='use'){
+    if((p.workshop.football?.remaining??0)>0)return 'Football is already in progress.';
+    p.workshop.football=newMatch();return 'Football started. Kick the ball into either goal.';
+  }
+  if(id.startsWith('base-')&&kind==='use')return 'Open Workshop for the controls on this station.';
   const mandatory=chapters[locationChapter(p)].steps.some(item=>item===id);
   if(mandatory&&(p.ending||goal(p)!==id)) return p.activated.includes(id)?site.response??'Already completed.':'Finish the current objective first.';
   if(id==='blackout-assist'&&p.activated.includes(id))return site.response!;
@@ -115,7 +158,15 @@ export function act(p:Progress,player:Player,all:Iterable<Player>,message:Action
   if(kind==='carry'&&(player.cargo||linked.length>=(id==='rescue-cell'?2:1))) return 'A unit is already carrying the battery.';
   if(id==='rescue-dock'&&linked.some(partner=>distance(partner,site.p)>=2.5))return 'Bring both carriers to the cradle, or release the other grip.';
   if(kind==='deliver'&&!player.cargo) return 'Bring the spare battery from beside the task lamp.';
-  if(player.vehicle&&kind!=='race') return 'Exit the cart to use this.';
+  const vehicleObjective=['cargo-load','garage-unload','pond-beacon','sky-gate'].includes(id);
+  if(player.vehicle&&kind!=='race'&&!vehicleObjective) return 'Exit the cart to use this.';
+  if((id==='cargo-load'||id==='garage-unload')&&player.ride?.kind!=='truck')return 'Use the trail truck for this cargo.';
+  if(id==='pond-beacon'&&player.ride?.kind!=='skiff')return 'Use the skiff to reach the buoy.';
+  if(id==='sky-gate'&&(player.ride?.kind!=='aircraft'||player.y<2.35))return 'Fly the Paperwing up to the signal gate.';
+  if(id==='builders-charge'&&(!p.workshop?.gear.includes('energy')||!p.workshop.pieces.some(piece=>piece.kind==='charger')))return 'Craft Energy Module and place a charger first.';
+  if(id==='craft-airframe'&&!p.workshop?.gear.includes('airframe'))return 'Craft a Flight Coupler at the workbench first.';
+  if(id==='v3-aircraft'&&!p.activated.includes('craft-airframe'))return 'Repair the aircraft at the launch stand first.';
+  if(kind==='race'&&courseVehicle[id]!==undefined&&player.ride?.kind!==courseVehicle[id])return 'Enter the matching vehicle to start this course.';
   if(kind==='choose'&&choice!=='connect'&&choice!=='free') return 'Choose a future for the network.';
   const helper=kind==='plate'?stationPosition(p,'blackout-assist',time,all):undefined;
   const helperOnPlate=p.activated.includes('blackout-assist')&&helper&&Math.hypot(helper[0]-4,helper[2]+2)<.23;
@@ -132,9 +183,24 @@ export function act(p:Progress,player:Player,all:Iterable<Player>,message:Action
     return challenge==='puzzle'?'Circuit Trial · Activate the marked checkpoints in order.':challenge==='relay'&&companions.length?'Twin Relay · The starter and teammates alternate gates.':challenge==='collect'?'Washer Survey · Follow the markers and collect five washers.':'Race started. Follow the amber gates.';
   }
   if(kind==='vehicle'&&player.cargo) return 'Deliver the battery before driving.';
-  if(kind==='vehicle') { player.vehicle=true; return 'Cart engaged. Sprint boosts the motor.'; }
+  if(kind==='vehicle') {
+    const model=vehicleDocks[id]??(id.startsWith('base-')?'kart':undefined);
+    if(model){
+      const driver=units.find(unit=>unit.online&&unit.ride?.id===id&&unit.ride.seat==='driver');
+      if(driver){
+        if(model==='board'||model==='drone'||units.some(unit=>unit.online&&unit.ride?.id===id&&unit.ride.seat==='passenger'))return 'No passenger seat is free.';
+        if(driver.speed>1.8)return 'Wait for the vehicle to slow down.';
+      }
+      player.ride={id,kind:model,seat:driver?'passenger':'driver'};
+      [player.x,player.y,player.z]=position;
+      if(model==='truck'&&p.activated.includes('cargo-load')&&!p.activated.includes('garage-unload'))player.cargo=true;
+    }
+    player.action='enter';player.actionTime=.45;
+    player.vehicle=true;return player.ride?.seat==='passenger'?'Passenger seated.':'Vehicle engaged. Sprint boosts the motor.';
+  }
   if(['rest','deliver'].includes(kind)) player.battery=batteryCapacity(p);
-  if(kind==='carry') player.cargo=true;
+  if(kind==='carry'||id==='cargo-load') player.cargo=true;
+  if(id==='garage-unload')for(const unit of units)if(unit.ride?.kind==='truck')unit.cargo=false;
   if(kind==='deliver') {
     player.cargo=false;
     if(id==='rescue-dock')for(const partner of linked){
@@ -155,7 +221,13 @@ export function act(p:Progress,player:Player,all:Iterable<Player>,message:Action
       helpingRepair.battery=batteryCapacity(p);helpingRepair.action='repair';helpingRepair.actionTime=1.1;
     }
   }
-  if(kind==='collect') {p.collected.push(id);p.scrap+=site.reward??0;}
+  if(kind==='collect') {
+    p.collected.push(id);p.scrap+=site.reward??0;
+    if(p.workshop){
+      const gain=id.startsWith('weather-')||site.secret?'circuit':chapters[chapter].region==='garden'?'fiber':'alloy';
+      p.workshop.bag[gain]=Math.min(99,p.workshop.bag[gain]+2);
+    }
+  }
   if(kind==='choose') p.ending=choice as Progress['ending'];
   if(['magnet','pulse','plate','build','push','deliver'].includes(kind)||mandatory||id==='blackout-assist') {
     if(!p.activated.includes(id)) p.activated.push(id);
@@ -163,8 +235,9 @@ export function act(p:Progress,player:Player,all:Iterable<Player>,message:Action
   player.action=kind; player.actionTime=kind==='rest'?2.8:kind==='climb'?.55:1.1;
   if(mandatory&&kind!=='choose') {
     if(p.step<chapters[p.chapter].steps.length-1) p.step++;
-    else if (p.chapter<(isV2(p.chapter)?v2End:7)) {
+    else if (p.chapter<(isV3(p.chapter)?v3End:isV2(p.chapter)?v2End:7)) {
       if(isV2(p.chapter))p.scrap+=2;
+      if(p.workshop){p.workshop.bag.alloy=Math.min(99,p.workshop.bag.alloy+2);p.workshop.bag.fiber=Math.min(99,p.workshop.bag.fiber+1);p.workshop.bag.circuit=Math.min(99,p.workshop.bag.circuit+1);}
       p.chapter++;p.step=0;
       relocate(all,p);
     }
@@ -174,7 +247,8 @@ export function act(p:Progress,player:Player,all:Iterable<Player>,message:Action
 function relocate(all:Iterable<Player>,progress:Progress){
   let slot=0;
   for(const member of all) {
-    const appearance={color:member.color,expression:member.expression,online:member.online,battery:batteryCapacity(progress)};
+    const appearance={color:member.color,expression:member.expression,online:member.online,battery:batteryCapacity(progress),finish:member.finish};
+    delete member.ride;
     Object.assign(member,newPlayer(slot++*.85),appearance);
   }
 }

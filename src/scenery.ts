@@ -1,4 +1,7 @@
-import { boundaries, furniture, labGate, labWalls, shelterOrigin, shelterParts } from '../shared/layout.js';
+import { climate, isV3, pond } from '../shared/expansion.js';
+import { grid, modules, onGrid } from '../shared/workshop.js';
+import type { Placement } from '../shared/workshop.js';
+import { boundaries, expansionTerrain, furniture, labChapter, labGate, labWalls, shelterOrigin, shelterParts } from '../shared/layout.js';
 import * as T from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { regions } from '../shared/campaign.js';
@@ -245,6 +248,43 @@ export function makeScenery(id:RegionId,quality:number,chapter:number):SetPiece 
     contact(stage,x,0,z,w+1.3,d+1.2);
   }
 
+  if(isV3(chapter))animators.push((time)=>{
+    const sky=climate(chapter,time,id);
+    ground.roughness=id==='garden'&&sky.weather==='rain'?.64:.94;
+  });
+  for(const {p,size} of expansionTerrain[chapter]??[]){
+    b(stage,chapter===14?wall:chapter===16?iron:rust,...p,...size,true);
+    if(p[1]<1)bars(stage,zinc,5,p[0]-size[0]*.39,p[1]+size[1]/2+.012,p[2],size[0]*.195,.062,.024,size[2]*.84);
+  }
+  if(chapter===14){
+    const water=new T.MeshPhysicalMaterial({color:0x527879,metalness:.54,roughness:.16,clearcoat:.75});
+    const basin=mesh(stage,new T.PlaneGeometry(pond.right-pond.left,pond.front-pond.back),water,
+      (pond.left+pond.right)/2,.027,(pond.back+pond.front)/2);
+    basin.rotation.x=-Math.PI/2;basin.castShadow=false;
+    for(let n=0;n<6;n++){
+      const reflection=mesh(stage,ring,teal,11.7+n*.66,.046,-6.1-Math.sin(n*8)*1.1,.3,.3,.3);
+      reflection.rotation.x=-Math.PI/2;
+      animators.push(time=>{const f=(time*.51+n*.15)%1;reflection.scale.setScalar(.18+f*.67);});
+    }
+    for(const z of [-6.2,-7.8,-9.1])b(stage,glow,-16.6,1.45,z,.16,.17,.32,true);
+  }
+  if(chapter===16)for(const z of [-1.5,-3.7,-6])b(stage,glow,-14.76,1.82,z,.09,.095,.49,true);
+  if(chapter===18){
+    for(let col=0;col<=4;col++){
+      b(stage,col===3?gold:zinc,grid.x+(col-.5)*grid.step,.011,grid.z+grid.step*1.5,.04,.021,grid.step*4);
+      b(stage,col===3?gold:zinc,grid.x+grid.step*1.5,.012,grid.z+(col-.5)*grid.step,grid.step*4,.021,.04);
+    }
+    label(stage,'BUILD RAIL','SERVICE GRID',-13.6,1.7,-12.52,3.4,.62);
+    const line=new T.MeshBasicMaterial({color:0xd6b980});
+    for(const x of [2.2,5.6,9])b(stage,line,x,.013,9.5,x===5.6?.031:.054,.013,3.4);
+    for(const z of [7.8,11.2])b(stage,line,5.6,.013,z,6.8,.013,.045);
+  }
+  if(chapter===19){
+    const beacon=mesh(stage,ring,glow,1.5,3.14,-6.3,2.3,2.3,.9);
+    beacon.castShadow=false;
+    for(const x of [.05,2.95])b(stage,iron,x,1.6,-6.65,.19,3.2,.23,true);
+    for(let n=0;n<8;n++)b(stage,copper,10.3+n*.63,.014,7.6,.29,.023,.063);
+  }
   if(id==='workshop'){
     const portal=doorway(stage,-12.05,'SERVICE HATCH','LINE A   •   EXTERNAL ACCESS',rust);
     for(const x of [-12,-6]) {
@@ -302,6 +342,7 @@ export function makeScenery(id:RegionId,quality:number,chapter:number):SetPiece 
     for(let i=0;i<13;i++) {
       const roller=c(bench,i%3?zinc:rust,-2.4+i*.4,1.39,0,.24,1.91);
       roller.rotation.x=Math.PI/2;
+      if(isV3(chapter))animators.push((time,active)=>{roller.rotation.y=time*(active.has('belt-switch')?5:1.5);});
     }
     rail(stage,-9,-9,-2,iron);
     rail(stage,9.4,-9.5,-2,iron);
@@ -453,6 +494,7 @@ export function makeScenery(id:RegionId,quality:number,chapter:number):SetPiece 
     rain.frustumCulled=false;stage.add(rain);
     animators.push(time=>{
       renderLeaves(time);
+      rain.visible=!isV3(chapter)||climate(chapter,time,id).weather==='rain';
       for(let i=0;i<count;i++){
         const y=((i*4.63-time*9)%8+8)%8,x=Math.sin(i*45.9)*12,z=Math.sin(i*91.5)*14;
         vertices.set([x,y,z,x-.11,y+.52,z+.04],i*6);
@@ -487,7 +529,7 @@ export function makeScenery(id:RegionId,quality:number,chapter:number):SetPiece 
     b(guardian,glow,0,.53,.461,1.1,.09,.06,true);
     for(const x of [-.76,.76]) b(guardian,black,x,.19,0,.3,.29,1.08,true);
     animators.push((time,active)=>{
-      guardian.visible=chapter!==12&&!active.has('terminal')&&!active.has('rescue-dock');
+      guardian.visible=chapter!==12&&!active.has('terminal')&&!active.has('rescue-dock')&&!active.has('signal-panel');
       guardian.position.set(...surveyorPosition(time));
       guardian.position.y=.02;
       guardian.rotation.y=Math.atan2(Math.cos(time*.95)*4.3,-Math.sin(time*.95)*2.1);
@@ -500,7 +542,7 @@ export function makeScenery(id:RegionId,quality:number,chapter:number):SetPiece 
     label(shelter,'RELAY SHELTER','UNIT FABRICATED',0,2.72,1.34,2.38,.38);
     animators.push((_time,active)=>{shelter.visible=active.has('base');});
   }
-  if(chapter===12){
+  if(labChapter(chapter)){
     const lab=group(stage);
     const panels=new T.MeshStandardMaterial({color:0x9a9b89,roughness:.71,metalness:.32, ...surface('metal')});
     for(const {p,size} of labWalls){
@@ -621,4 +663,20 @@ export function dropScenery(root:T.Object3D) {
     if(object instanceof T.InstancedMesh) object.dispose();
   });
   root.removeFromParent();
+}
+
+export function makeModule(piece:Placement) {
+  const root=new T.Group(),[x,,z]=onGrid(piece),size=modules[piece.kind].size;
+  root.position.set(x,0,z);root.rotation.y=piece.turn*Math.PI/2;
+  const color=piece.kind==='storage'?rust:piece.kind==='seat'?cream:piece.kind==='garage'?ink:blue;
+  b(root,color,0,size[1]/2,0,size[0],size[1],size[2],true);
+  b(root,zinc,0,size[1]*.22,0,size[0]+.035,.09,size[2]+.035,true);
+  if(piece.kind==='charger'||piece.kind==='repair'){
+    b(root,teal,0,size[1]+.02,0,size[0]*.65,.06,size[2]*.6,true);
+    for(const side of [-.35,.35])b(root,iron,side,.18,.3,.1,.34,.1,true);
+  }
+  if(piece.kind==='storage')b(root,ink,0,.46,size[2]/2,.42,.17,.05,true);
+  if(piece.kind==='garage')for(const side of [-.45,.45])b(root,gold,side,.112,0,.051,.034,.96);
+  if(piece.kind==='bench')for(let i=0;i<5;i++)c(root,iron,-.43+i*.205,size[1]+.042,0,.09,.075,true);
+  return root;
 }

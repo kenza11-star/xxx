@@ -154,3 +154,12 @@ details p{padding-top:5px}
 
 .network-tabs-v2{grid-template-columns:repeat(3,1fr)}
 .network-tabs-v2 button{padding-inline:8px;text-align:center}
+.workshop-row{display:flex;align-items:center;justify-content:space-between;gap:10px;border-bottom:1px solid #547070;padding:7px 0}
+.workshop-row small{display:block;opacity:.77;font-size:11px;line-height:1.35}
+.workshop-row button{min-width:93px}
+.base-grid{display:grid;grid-template-columns:repeat(var(--tiles),minmax(0,1fr));gap:4px}
+.base-grid button{padding:4px;height:37px;text-align:center;font-size:11px;line-height:1.2}
+.base-grid button[aria-pressed=true]{background:#424c3c;color:#ffdb96;border-color:#ffcd82}
+#workshop-status{color:#efc688;min-height:18px}
+#photo-bar{position:fixed;right:max(14px,env(safe-area-inset-right));bottom:max(14px,env(safe-area-inset-bottom));z-index:7;display:flex;gap:6px}
+.photo-mode #shade{display:none}

@@ -8,9 +8,9 @@ test('solo game starts, advances the workshop objective, saves, loads and works 
   await page.screenshot({path:info.outputPath('title.png')});
   await page.getByRole('button',{name:/^▶?\s*Play/}).click();
   await expect(page.locator('#objective')).toContainText('Speak to PIP');
-  await expect(page.locator('#chapter')).toHaveText('CHAPTER 01 / 05');
+  await expect(page.locator('#chapter')).toHaveText('CHAPTER 01 / 07');
   await page.keyboard.press('KeyJ');
-  await expect(page.getByRole('listitem').filter({hasText:'Unknown Signal'})).toBeVisible();
+  await expect(page.getByRole('listitem').filter({hasText:'Sky Journey'})).toBeVisible();
   await expect(page.getByRole('listitem').filter({hasText:'Lost Frequency'})).toHaveCount(0);
   await page.keyboard.press('Escape');
   await page.keyboard.down('KeyW');

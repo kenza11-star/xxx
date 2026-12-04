@@ -7,7 +7,7 @@ import { act, goal, loadProgress, newPlayer, newProgress, stationPosition, tickR
 test('V2 starts in its own five-mission campaign while V1 checkpoints still load',()=>{
   const saved=loadProgress({chapter:4,step:1,scrap:3});
   assert.equal(chapters[saved.chapter].title,'Missing Units');
-  const progress=newProgress();
+  const progress=newProgress(2);
   const titles=[];
   const player=newPlayer();
   while(!progress.ending&&titles.length<8){

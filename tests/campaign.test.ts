@@ -10,7 +10,7 @@ before(async()=>{await initPhysics();});
 const physics=new Set<Physics>();
 after(()=>{for(const world of physics)world.dispose();});
 
-function expedition(version:1|2=1) {
+function expedition(version:1|2|3=1) {
   const world=new Physics();
   physics.add(world);
   const progress=newProgress(version),player=newPlayer();
@@ -205,4 +205,20 @@ test('plays V2 physically from workshop to the hidden lab using solo assistance'
   assert.equal(progress.ending,'connect');
   assert.ok(progress.activated.includes('rescue-dock'));
   assert.equal(loadProgress(progress).chapter,12);
+});
+
+
+test('V3 conveyor controls and exit are reachable over solid service stairs',()=>{
+  const {progress,player,walk,wait,use,at}=expedition(3);
+  wait(2);
+  at('pip');at('core');
+  walk(-6,-1.68);walk(-6,-2.7,true);wait(23);
+  assert.ok(player.y>.42);
+  walk(-6,-3.73,true);wait(23);
+  assert.ok(player.y>.83);
+  walk(-7,-4.65,true);wait(22);
+  assert.ok(player.y>1.43);
+  use('belt-switch');
+  walk(-3,-4.5);at('belt-service');
+  assert.equal(progress.chapter,14);
 });

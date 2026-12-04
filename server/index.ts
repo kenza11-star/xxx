@@ -1,3 +1,4 @@
+import { tickFootball } from '../shared/workshop.js';
 import { createServer } from 'node:http';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { createReadStream, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
@@ -81,7 +82,7 @@ class Adventure extends Room {
       const all=[...this.members.values()].map(member=>member.player);
       for(const member of this.members.values()) {
         if(!member.player.online) continue;
-        const notice=this.physics.move(member.player,cooperativeDrive(this.progress,member.player,all,this.frame-member.received<12?{...member.drive,jump:member.drive.jump||member.jump}:neutral),this.progress);
+        const notice=this.physics.move(member.player,cooperativeDrive(this.progress,member.player,all,this.frame-member.received<12?{...member.drive,jump:member.drive.jump||member.jump}:neutral),this.progress,all);
         member.jump=false;
         if(notice) member.client.send('notice',{text:notice});
         const finish=tickRace(this.progress,member.player,fixedStep,all);
@@ -92,6 +93,7 @@ class Adventure extends Room {
         }
       }
       this.physics.step();
+      if(tickFootball(this.progress,all,fixedStep)){this.persist();this.broadcast('notice',{text:'Football finished. Check your best score in the Workshop panel.'});}
       if(this.frame%2===0) this.sendFrame();
     },1000*fixedStep);
   }

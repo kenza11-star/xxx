@@ -1,3 +1,7 @@
+import { isV3, missionDetails, vehicleDocks } from '../shared/expansion.js';
+import { atBench, modules, onGrid, pieceId, recipes, resources, tickFootball } from '../shared/workshop.js';
+import type { Gear, Module } from '../shared/workshop.js';
+import { vehicles } from '../shared/vehicles.js';
 import { NearbyRoom } from './nearby-room.js';
 import { translator, translateTree, missionNotes } from './language.js';
 import { floorBounds, labGate, labWalls, regionSolids } from '../shared/layout.js';
@@ -6,7 +10,7 @@ import './style.css';
 import type { Room } from 'colyseus.js';
 import { allStations, campaignChapters, challengeKinds, chapters, colors, emotes, expressions, finales, raceRoute, regions, stationsFor, v2Notes } from '../shared/campaign.js';
 import type { Station } from '../shared/campaign.js';
-import { act, atCheckpoint, batteryCapacity, cooperativeDrive, goal, locationChapter, nearby, neutral, newPlayer, newProgress, stationPosition, travelChapters, tickRace } from '../shared/rules.js';
+import { act, atCheckpoint, batteryCapacity, cooperativeDrive, liveStations, goal, loadProgress, locationChapter, nearby, neutral, newPlayer, newProgress, stationPosition, travelChapters, tickRace } from '../shared/rules.js';
 import type { Action, Drive, Player, Progress } from '../shared/rules.js';
 import { checkpointPlayer, fixedStep, initPhysics, Physics } from '../shared/physics.js';
 import { loadRobot } from './robot.js';
@@ -31,7 +35,7 @@ const keyLabel:Record<string,string>={KeyE:'E',KeyF:'F',Enter:'Enter',Space:'Spa
 const panelTitles:Record<string,[string,string]>={
   pause:['Expedition','Paused'],settings:['System setup','Settings'],multiplayer:['Expedition network','Multiplayer'],map:['House survey','World map'],
   journal:['Mission records','Journal'],inventory:['Equipment bay','Inventory'],customize:['Display calibration','Customize'],emotes:['Short-range comms','Signals'],
-  help:['Field manual','Controls'],choice:['Final decision','The network'],ending:['Campaign complete','Homecoming'],overwrite:['Solo checkpoint','New expedition'],
+  workshop:['Equipment','Workshop'],garage:['Equipment','Vehicle garage'],help:['Field manual','Controls'],choice:['Final decision','The network'],ending:['Campaign complete','Homecoming'],overwrite:['Solo checkpoint','New expedition'],
 };
 let view:View,physics:Physics;
 let ready=false;
@@ -60,6 +64,9 @@ let toastTimer=0;
 let regionTimer=0;
 let saveStatus='';
 let mapRegion=0;
+let buildKind:Module='charger',buildTurn=0,buildSlot='0,0';
+let photo=false;
+let workshopMessage='';
 let trackedStation='';
 let coopMessage='';
 let nearbyMode:'wifi'|'bluetooth'|'online'='wifi';
@@ -70,11 +77,15 @@ const displayedRegions=travelChapters(0).map(index=>chapters[index].region);
 const input=new Input(prefs,()=>!title&&!panel&&ready,code=>{
   if(!ready) return;
   if(code==='Escape') {
+    if(photo){photoMode(false);return;}
     if(panel) closePanel();
     else if(!title) openPanel('pause');
     return;
   }
   if(title||panel) return;
+  if(code==='KeyP'){photoMode(!photo);return;}
+  if(photo)return;
+  if(code==='KeyB')openPanel('workshop');
   if(code===prefs.interact) interact();
   if(code==='KeyJ') openPanel('journal');
   if(code==='Minus') input.zoom(.55);
@@ -90,10 +101,13 @@ function refreshLanguage(){
   translateTree(el('title'),tr);
   translateTree(el('world'),tr,true);
   translateTree(el('hud'),tr,true);
+  translateTree(el('photo-bar'),tr);
   if(!title){hud();const region=regions[chapters[locationChapter(progress)].region];text('region-name',region.name);text('region-sub',region.subtitle);}
 }
 function notify(value:string) {
   if(!value) return;
+  if(panel==='workshop'||panel==='garage'||panel==='customize')workshopMessage=value;
+  if((panel==='workshop'||panel==='garage'||panel==='customize')&&el('workshop-status'))text('workshop-status',value);
   text('toast',value);hide('toast',false);
   window.clearTimeout(toastTimer);
   toastTimer=window.setTimeout(()=>hide('toast',true),5000);
@@ -120,21 +134,25 @@ function hud() {
   const charge=Math.round(player.battery/batteryCapacity(progress)*100);
   text('battery-value',charge+'%');el<HTMLMeterElement>('battery').value=charge;
   const site=nearby(progress,player,worldTime,[player,...others.values()]);
-  const location=player.vehicle&&site?.verb!=='race'?null:site;
+  const location=player.vehicle&&site?.verb!=='race'&&!vehicleStation(site?.id)?null:site;
+  const pitchBall=progress.workshop?.football;
+  const kick=locationChapter(progress)===18&&!player.vehicle&&Boolean(pitchBall&&pitchBall.remaining>0&&Math.hypot(pitchBall.x-player.x,pitchBall.z-player.z)<1.22);
   const circuit=player.race&&challengeKinds[player.race.station]==='puzzle'&&atCheckpoint(player,player.race);
   const release=!location&&player.cargo&&progress.chapter===10;
-  const verb=circuit?'Activate checkpoint':location?verbs[location.verb]:player.vehicle?'Exit cart':release?'Release grip':'';
+  const verb=kick?'Kick':circuit?'Activate checkpoint':location?verbs[location.verb]:player.vehicle?'Exit cart':release?'Release grip':'';
   hide('prompt',!verb||Boolean(panel));
   text('action-key',keyLabel[prefs.interact]);
   text('action-label',verb);
-  text('action-name',circuit?'Circuit Trial':release?'Reserve power cell':location?.label??'RC Cart');
+  text('action-name',kick?'Football':circuit?'Circuit Trial':release?'Reserve power cell':location?.label??(player.ride?vehicles[player.ride.kind].name:'RC Cart'));
   text('mission-step',progress.ending?'':(progress.step+1)+'/'+chapter.steps.length);
-  text('touch-action',player.vehicle&&!location?'EXIT':location?location.verb==='pulse'?'PULSE':location.verb==='magnet'?'PULL':'ACT':'ACT');
+  text('touch-action',kick?'KICK':player.vehicle&&!location?'EXIT':location?location.verb==='pulse'?'PULSE':location.verb==='magnet'?'PULL':'ACT':'ACT');
   button('touch-action').disabled=!verb;
   hide('squad',!multiplayer);
   if(multiplayer) text('squad',room?(room instanceof NearbyRoom?'':tr('CODE')+' '+roomCode+' · ')+(1+[...others.values()].filter(p=>p.online).length)+'/4':'RECONNECTING…');
   const challenge=player.race??[...others.values()].find(unit=>unit.race?.mode==='relay')?.race;
-  hide('race-hud',!challenge);
+  const scoreboard=locationChapter(progress)===18&&pitchBall&&pitchBall.remaining>0?pitchBall:undefined;
+  hide('race-hud',!challenge&&!scoreboard);
+  if(scoreboard)text('race-hud',tr('Football')+' · '+scoreboard.left+' – '+scoreboard.right+' · '+Math.ceil(scoreboard.remaining)+' s');
   if(challenge){
     const label=challenge.mode==='relay'?(challenge.gate%2?'Squad gate':'Starter gate'):(allStations().find(site=>site.id===challenge.station)?.label??'Gate');
     text('race-hud',tr(label)+' · '+(challenge.gate+1)+' / '+raceRoute(challenge.station).length+' · '+challenge.time.toFixed(1)+' s');
@@ -179,6 +197,7 @@ function start(expedition:Progress) {
   input.orient();closePanel();hud();announceRegion();
 }
 function toTitle(){
+  if(photo)photoMode(false);
   if(!multiplayer&&!title) void persist();
   const previous=room;
   room=null;multiplayer=false;roomCode='';others.clear();awaitedFrame=false;
@@ -197,6 +216,7 @@ function perform(action:Action){
   if(beforeChunk(beforeChapter)){physics.setChapter(locationChapter(progress));worldTime=physics.time;}
   if(before!==JSON.stringify(progress)) void persist();
   if(progress.ending&&action.kind==='choose') openPanel('ending');
+  if(panel==='workshop'||panel==='garage')renderPanel();
   hud();
 }
 function beforeChunk(old:number){
@@ -204,10 +224,24 @@ function beforeChunk(old:number){
   input.clear();input.orient();trackedStation='';
   announceRegion();return true;
 }
+const vehicleStation=(id?:string)=>id!==undefined&&['cargo-load','garage-unload','pond-beacon','sky-gate'].includes(id);
+function photoMode(active:boolean){
+  photo=active;
+  if(active)closePanel();
+  input.clear();
+  document.body.classList.toggle('photo-mode',active);
+  hide('photo-bar',!active);
+  hide('photo-save',android);
+  hide('hud',active||title);
+}
 function interact(){
-  if(title||panel||!ready)return;
+  if(title||panel||!ready||photo)return;
+  const ball=progress.workshop?.football;
+  if(locationChapter(progress)===18&&ball&&ball.remaining>0&&Math.hypot(player.x-ball.x,player.z-ball.z)<1.22){
+    perform({id:'football',kind:'kick'});return;
+  }
   const site=nearby(progress,player,worldTime,[player,...others.values()]);
-  if(player.vehicle&&site?.verb!=='race'){perform({id:'',kind:'exit'});return;}
+  if(player.vehicle&&site?.verb!=='race'&&!vehicleStation(site?.id)){perform({id:'',kind:'exit'});return;}
   if(player.race&&challengeKinds[player.race.station]==='puzzle'&&atCheckpoint(player,player.race)){perform({id:'circuit-trial',kind:'checkpoint'});return;}
   if(!site){
     if(player.cargo&&progress.chapter===10)perform({id:'rescue-cell',kind:'release'});
@@ -215,6 +249,7 @@ function interact(){
   }
   if(site.verb==='choose'&&goal(progress)===site.id&&!progress.ending){openPanel('choice');return;}
   perform({id:site.id,kind:site.verb});
+  if(site.id==='builders-work'||site.id==='sky-workbench'||site.id.startsWith('base-')&&site.verb==='use')openPanel('workshop');
 }
 
 function choiceList(values:readonly string[],selected:number){
@@ -223,7 +258,7 @@ function choiceList(values:readonly string[],selected:number){
 function mapMarkup() {
   const id=displayedRegions[mapRegion],current=chapters[locationChapter(progress)].region;
   const same=id===current,region=regions[id];
-  const dots=same?stationsFor(locationChapter(progress)).filter(site=>!site.secret&&!progress.collected.includes(site.id)):[];
+  const dots=same?liveStations(progress,worldTime).filter(site=>(!site.secret||progress.workshop?.gear.includes('scanner'))&&!progress.collected.includes(site.id)):[];
   const marker=(x:number,z:number,ours:boolean)=>'<circle cx="'+x+'" cy="'+z+'" r="'+(ours?.34:.29)+'" fill="'+(ours?'#e9ead6':'#94bda6')+'"><title>'+(ours?'Your unit':'Squad unit')+'</title></circle>';
   const localLab=same&&locationChapter(progress)===12;
   const rects=[...regionSolids(id,same&&progress.activated.includes('base')).slice(4),...(localLab?[...labWalls,...(progress.activated.includes('lab-fuse')?[]:[labGate])]:[])].map(({p,size})=>'<rect x="'+(p[0]-size[0]/2)+'" y="'+(p[2]-size[2]/2)+'" width="'+size[0]+'" height="'+size[2]+'" fill="#5b6255"/>').join('');
@@ -288,9 +323,53 @@ function drawPanel(){
   }
   if(panel==='pause'){
     content.innerHTML='<p>'+ (multiplayer?'Room '+safe(roomCode)+' · The expedition keeps running.':'Your solo expedition is paused.')+'</p><div class="panel-row">'+
-      makeButton('Resume','close',true)+(multiplayer?(roomCode==='Bluetooth'?'':makeButton('Copy room code','copy')):makeButton('Save checkpoint','save')+makeButton('Load checkpoint','reload'))+
-      '</div><div class="panel-row">'+nav('Settings','settings')+nav('Customize','customize')+nav('Journal','journal')+nav('Controls','help')+'</div>'+makeButton('Main menu','title')+
+      makeButton('Resume','close',true)+(multiplayer?(roomCode==='Bluetooth'?'':makeButton('Copy room code','copy')+(room instanceof NearbyRoom?'':makeButton('Copy invitation','invite'))):makeButton('Save checkpoint','save')+makeButton('Load checkpoint','reload'))+
+      '</div><div class="panel-row">'+nav('Settings','settings')+nav('Customize','customize') +nav('Journal','journal')+nav('Controls','help')+(progress.workshop?nav('Workshop','workshop')+nav('Vehicle garage','garage'):'')+makeButton('Photo mode','photo')+'</div>'+makeButton('Main menu','title')+
       '<p class="form-status" id="pause-status" role="status"></p>';
+    return;
+  }
+  if(panel==='workshop'||panel==='garage'){
+    const save=progress.workshop;
+    if(!save){content.innerHTML='<p>'+safe(tr('Start a new V3 game to use this workshop.'))+'</p>';return;}
+    const materials=resources.map(key=>'<div class="metric">'+save.bag[key]+' '+safe(tr(key))+'</div>').join('');
+    const cost=(value:Record<string,number>)=>resources.filter(key=>value[key]>0).map(key=>value[key]+' '+tr(key)).join(' · ');
+    if(panel==='garage'){
+      content.innerHTML='<p id="workshop-status" role="status">'+safe(tr(workshopMessage))+'</p><div class="panel-row">'+['Copper','Glacier','Moss','Slate'].map((name,index)=>'<button data-v3="paint" data-id="'+index+'" aria-pressed="'+(index===save.paint)+'">'+safe(tr(name))+'</button>').join('')+'</div>'+
+        '<p>'+safe(tr('Kart, truck, skiff and Paperwing have a passenger seat. Hold Jump to climb in the drone or aircraft. Release throttle to brake.'))+'</p>'+
+        '<ul>'+Object.values(vehicles).map(vehicle=>'<li>'+safe(tr(vehicle.name))+'</li>').join('')+'</ul>';
+      return;
+    }
+    const bench=atBench(progress,player,locationChapter(progress));
+    const actions='<div class="panel-row">'+
+      '<button data-v3="process"'+(bench?'':' disabled')+'>Process scrap</button>'+
+      (save.gear.includes('toolkit')?'<button data-v3="kit">Use repair kit</button>':'')+
+      '<button data-v3="access" data-id="'+(save.access==='team'?'host':'team')+'">'+safe(tr(save.access==='team'?'Team can spend':'Host can spend'))+'</button></div>';
+    const list=Object.entries(recipes).map(([key,recipe])=>'<div class="workshop-row"><div><strong>'+safe(tr(recipe.name))+'</strong><small>'+safe(tr(recipe.detail))+'</small></div>'+
+      '<button data-v3="craft" data-id="'+key+'"'+(!bench||progress.chapter<recipe.chapter||save.gear.includes(key as Gear)?' disabled':'')+'>'+
+      safe(tr(save.gear.includes(key as Gear)?'Equipped':progress.chapter<recipe.chapter?'Locked':'Craft'))+'<small>'+safe(cost(recipe.cost))+'</small></button></div>').join('');
+    let building='';
+    if(locationChapter(progress)===18){
+      const width=save.expanded?4:3;
+      const cells=Array.from({length:width*width},(_,i)=>{
+        const col=i%width,row=Math.floor(i/width),key=col+','+row,occupied=save.pieces.find(piece=>piece.col===col&&piece.row===row);
+        return '<button data-build-slot="'+key+'" aria-pressed="'+(buildSlot===key)+'" title="'+safe(occupied?tr(modules[occupied.kind].name):tr('Empty tile'))+'">'+
+          (occupied?safe(tr(modules[occupied.kind].name)):String(col+1)+' · '+String(row+1))+'</button>';
+      }).join('');
+      const storage=save.pieces.filter(p=>p.kind==='storage').find(p=>{
+        const [x,,z]=onGrid(p);return Math.hypot(x-player.x,z-player.z)<2.1;
+      });
+      building='<h3>'+safe(tr('Construction grid'))+'</h3><div class="base-grid" style="--tiles:'+width+'">'+cells+'</div>'+
+        '<div class="panel-row"><label class="grow">Module<select id="base-kind">'+Object.entries(modules).map(([key,value])=>'<option value="'+key+'"'+(key===buildKind?' selected':'')+'>'+safe(tr(value.name))+'</option>').join('')+'</select></label>'+
+        '<label>Rotation<select id="base-turn">'+[0,1,2,3].map(turn=>'<option value="'+turn+'"'+(turn===buildTurn?' selected':'')+'>'+turn*90+'°</option>').join('')+'</select></label></div>'+
+        '<p>'+safe(tr(modules[buildKind].detail))+' · '+safe(cost(modules[buildKind].cost))+'</p>'+
+        '<div class="panel-row"><button class="primary" data-v3="place"'+(bench?'':' disabled')+'>Place module</button><button data-v3="remove"'+(bench?'':' disabled')+'>Reclaim tile</button>'+
+        '<button data-v3="expand"'+(!bench||save.expanded?' disabled':'')+'>Expand grid</button></div>'+
+        (storage?'<div class="panel-row"><button data-v3="store" data-id="'+pieceId(storage)+'">Store alloy</button><button data-v3="withdraw" data-id="'+pieceId(storage)+'">Withdraw alloy</button><span>'+save.stored+'</span></div>':'')+
+        '<p>'+safe(tr('Best football score'))+' · '+save.goals+'</p>';
+    }
+    content.innerHTML='<div class="metrics">'+materials+'</div>'+
+      '<p id="workshop-status" role="status">'+safe(tr(workshopMessage||(bench?'':'Move closer to a workbench.')))+'</p>'+
+      actions+building+'<h3>'+safe(tr('Equipment recipes'))+'</h3>'+list;
     return;
   }
   if(panel==='settings'){
@@ -307,7 +386,7 @@ function drawPanel(){
     return;
   }
   if(panel==='customize'){
-    content.innerHTML='<label>Display color<select data-pref="color">'+choiceList(colors,prefs.color)+'</select></label>'+
+    content.innerHTML=(progress.workshop?'<p id="workshop-status" role="status">'+safe(tr(workshopMessage))+'</p><div class="panel-row"><button data-v3="finish" data-id="0">Original finish</button><button data-v3="finish" data-id="1">Patina</button><button data-v3="finish" data-id="2">Copper finish</button></div>':'')+'<label>Display color<select data-pref="color">'+choiceList(colors,prefs.color)+'</select></label>'+
       '<label>Screen expression<select data-pref="expression">'+choiceList(expressions,prefs.expression)+'</select></label>';
     return;
   }
@@ -317,7 +396,7 @@ function drawPanel(){
   }
   if(panel==='map'){content.innerHTML=mapMarkup();return;}
   if(panel==='journal'){
-    const note=(v2Notes[progress.chapter]??missionNotes[progress.chapter])[progress.step];
+    const note=(missionDetails[progress.chapter]??v2Notes[progress.chapter]??missionNotes[progress.chapter])[progress.step];
 
     const found=Object.values(regions).flatMap(region=>region.stations).filter(site=>site.secret&&progress.collected.includes(site.id));
     const chaptersList=campaignChapters(progress.chapter).map(i=>({i,chapter:chapters[i]})).map(({chapter,i})=>'<li class="'+(i<progress.chapter||progress.ending?'journal-done':'')+'" aria-current="'+(i===progress.chapter&&!progress.ending)+'">'+safe(chapter.title)+'</li>').join('');
@@ -376,12 +455,14 @@ function setRoom(active:Room|NearbyRoom,address:string,generation:number){
     const own=frame.players[active.sessionId];
     if(!own) return;
     const oldChapter=locationChapter(progress), oldEnding=progress.ending;
+    const previousWorkshop=JSON.stringify(progress.workshop?.bag)+JSON.stringify(progress.workshop?.pieces)+JSON.stringify(progress.workshop?.gear)+progress.workshop?.expanded+progress.workshop?.access+progress.workshop?.stored+progress.workshop?.paint+progress.workshop?.finish;
     progress=frame.progress;
+    if((panel==='workshop'||panel==='garage'||panel==='customize')&&previousWorkshop!==JSON.stringify(progress.workshop?.bag)+JSON.stringify(progress.workshop?.pieces)+JSON.stringify(progress.workshop?.gear)+progress.workshop?.expanded+progress.workshop?.access+progress.workshop?.stored+progress.workshop?.paint+progress.workshop?.finish)renderPanel();
     if(active instanceof NearbyRoom&&active.sessionId==='host') {
-      const snapshot=JSON.stringify(progress);
+      const snapshot=JSON.stringify(loadProgress(progress));
       if(snapshot!==nearbySaved) {
         nearbySaved=snapshot;
-        void writeSave(progress,'nearby').catch(()=>{});
+        void writeSave(loadProgress(progress),'nearby').catch(()=>{});
       }
     }
     others=new Map(Object.entries(frame.players).filter(([id])=>id!==active.sessionId));
@@ -399,6 +480,7 @@ function setRoom(active:Room|NearbyRoom,address:string,generation:number){
       const snap=Math.hypot(dx,dy,dz)>.64;
       const pos={x:snap?own.x:player.x+dx*.17,y:snap?own.y:player.y+dy*.17,z:snap?own.z:player.z+dz*.17};
       const local={yaw:player.yaw,grounded:player.grounded,motion:player.motion,speed:player.speed};
+      if(!own.ride)delete player.ride;
       Object.assign(player,own,pos,snap?{}:local);
       if(snap) physics.reconcile(player);
     }
@@ -504,6 +586,14 @@ document.addEventListener('click',event=>{
     if(connecting)return;
     nearbyMode=target.dataset.link;coopMessage='';renderPanel();return;
   }
+  if(target.dataset.buildSlot!==undefined){buildSlot=target.dataset.buildSlot;renderPanel();return;}
+  if(target.dataset.v3){
+    const kind=target.dataset.v3,id=target.dataset.id??'';
+    const localTarget=kind==='place'?buildKind:id;
+    const choice=kind==='place'||kind==='remove'?buildSlot+','+buildTurn:kind==='access'||kind==='finish'||kind==='paint'?id:undefined;
+    perform({id:localTarget,kind,choice});
+    return;
+  }
   if(target.dataset.track!==undefined){trackedStation=target.dataset.track;closePanel();return;}
   if(target.dataset.map!==undefined){mapRegion=Number(target.dataset.map);renderPanel();return;}
   const panelName=target.dataset.panel;
@@ -514,6 +604,15 @@ document.addEventListener('click',event=>{
   if(name==='continue'&&save){start(save);return;}
   if(name==='new-solo'){start(newProgress());void persist();return;}
   if(name==='interact'){interact();return;}
+  if(name==='photo'){photoMode(true);return;}
+  if(name==='photo-exit'){photoMode(false);return;}
+  if(name==='photo-save'){view.capture();return;}
+  if(name==='invite'){
+    const url=new URL(location.href);url.search='';url.searchParams.set('room',roomCode);
+    if(navigator.clipboard)void navigator.clipboard.writeText(url.toString()).then(()=>text('pause-status','Invitation copied.')).catch(()=>text('pause-status',url.toString()));
+    else text('pause-status',url.toString());
+    return;
+  }
   if(name==='close'){closePanel();return;}
   if(name==='title'){toTitle();return;}
   if(name==='save'){void persist(true).then(()=>text('pause-status',saveReadable?'Checkpoint saved.':saveStatus));return;}
@@ -539,6 +638,8 @@ document.addEventListener('click',event=>{
 });
 el('panel-content').addEventListener('input',event=>{
   const target=event.target as HTMLInputElement|HTMLSelectElement;
+  if(target.id==='base-kind'&&Object.hasOwn(modules,target.value)){buildKind=target.value as Module;renderPanel();return;}
+  if(target.id==='base-turn'){buildTurn=Number(target.value);return;}
   switch(target.dataset.pref) {
     case 'fps':applyPrefs('fps',target.value==='60'?60:target.value==='0'?0:30);window.LittleUnitsNearby?.frameRate(prefs.fps);break;
     case 'language':applyPrefs('language',target.value==='id'?'id':'en');refreshLanguage();renderPanel();break;
@@ -565,7 +666,7 @@ function frame(now:number){
   const dt=Math.min(.25,(now-(lastTime||now-16.6))/1000);
   lastTime=now;
   if(!ready)return;
-  const playing=!title&&!panel;
+  const playing=!title&&!panel&&!photo;
   if(!playing)pendingJump=false;
   if(!title&&(playing||multiplayer)){
     const current:Drive=playing?input.read():neutral;
@@ -580,12 +681,13 @@ function frame(now:number){
         const wasGrounded=player.grounded;
         const jumped=current.jump||pendingJump;
         pendingJump=false;
-        const result=physics.move(player,cooperativeDrive(progress,player,[player,...others.values()],{...current,jump:jumped}),progress);
+        const result=physics.move(player,cooperativeDrive(progress,player,[player,...others.values()],{...current,jump:jumped}),progress,[player,...others.values()]);
         if(jumped&&wasGrounded&&!player.grounded) cue('jump');
         if(result&&!multiplayer)notify(result);
         if(!multiplayer){
           const completed=tickRace(progress,player,fixedStep);
           if(completed){notify(completed);if(!player.race)void persist();}
+          if(locationChapter(progress)===18&&tickFootball(progress,[player],fixedStep))void persist();
           worldTime+=fixedStep;
         }
         physics.step();
@@ -616,6 +718,11 @@ async function boot(){
     button('continue').disabled=!save;
     if(saveStatus) text('boot',saveStatus);else hide('boot',true);
     requestAnimationFrame(frame);
+    const invited=new URLSearchParams(location.search).get('room');
+    if(!android&&invited&&/^[A-Za-z0-9_-]{1,24}$/.test(invited)){
+      openPanel('multiplayer');
+      const code=el<HTMLInputElement>('room-code');code.value=invited;
+    }
   } catch(error) {
     text('boot','Could not start the game. '+(error instanceof Error?error.message:'Reload to retry.'));
     console.error(error);

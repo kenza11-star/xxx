@@ -1,4 +1,7 @@
-import { floorBounds, labGate, labWalls, regionSolids } from '../shared/layout.js';
+import { climate, isV3, vehicleDocks } from '../shared/expansion.js';
+import { baseStations, modules, onGrid } from '../shared/workshop.js';
+import { rideModel } from './vehicles-view.js';
+import { expansionTerrain, floorBounds, labChapter, labGate, labWalls, regionSolids } from '../shared/layout.js';
 import * as T from 'three';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
@@ -7,9 +10,9 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { challengeKinds, chapters, raceRoute, regions, stationsFor } from '../shared/campaign.js';
 import type { RegionId, Station } from '../shared/campaign.js';
-import { goal, locationChapter, newPlayer, stationPosition } from '../shared/rules.js';
+import { goal, liveStations, locationChapter, newPlayer, stationPosition } from '../shared/rules.js';
 import type { Player, Progress } from '../shared/rules.js';
-import { dropScenery, makeScenery, makeStation } from './scenery.js';
+import { dropScenery, makeModule, makeScenery, makeStation } from './scenery.js';
 import type { SetPiece } from './scenery.js';
 import { Robot } from './robot.js';
 
@@ -49,6 +52,13 @@ export class View {
   private obstacles:T.Box3[]=[];
   private shelterBuilt=false;
   private labOpen=false;
+  private moduleRoot=new T.Group();
+  private dynamic=new Map<string,{obj:T.Object3D;site:Station}>();
+  private parked=new Map<string,ReturnType<typeof rideModel>>();
+  private modulesKey='';
+  private football=new T.Mesh(new T.SphereGeometry(.23,14,10),new T.MeshStandardMaterial({color:0xf2d1a1,roughness:.65}));
+  private baseLuminosity=3.7;
+  private photoPending=false;
   private activeSceneChapter=-1;
   private active=new Set<string>();
   private empty=new Set<string>();
@@ -71,7 +81,7 @@ export class View {
     this.key.shadow.camera.near=.5;this.key.shadow.camera.far=33;
     this.key.shadow.normalBias=.065;this.key.shadow.bias=-.00024;this.key.shadow.radius=3;
     this.fill.position.set(7,5,-10);
-    this.scene.add(this.key,this.fill,this.hemisphere,this.key.target,this.stationRoot,this.leader.root,this.raceRing,this.stationPin,this.sharedCell);
+    this.scene.add(this.key,this.fill,this.hemisphere,this.key.target,this.stationRoot,this.leader.root,this.raceRing,this.stationPin,this.sharedCell,this.moduleRoot,this.football);
     const dustGeometry=new T.BufferGeometry();
     const coords=new Float32Array(100*3);
     for(let i=0;i<100;i++) coords.set([Math.sin(i*19.9)*12,(i*2.27)%6,Math.cos(i*14.04)*13],i*3);
@@ -121,7 +131,7 @@ export class View {
     const regionId=chapters[chapter].region;
     if(this.region===regionId&&this.chapter===chapter) return;
     const region=regions[regionId];
-    if(this.region!==regionId||!this.piece||(chapter===12)!==(this.activeSceneChapter===12)) {
+    if(this.region!==regionId||!this.piece||chapter!==this.activeSceneChapter&&(isV3(chapter)||isV3(this.activeSceneChapter)||labChapter(chapter)!==labChapter(this.activeSceneChapter))) {
       if(this.piece) dropScenery(this.piece.stage);
       this.activeSceneChapter=chapter;
       this.labOpen=false;
@@ -136,6 +146,10 @@ export class View {
       this.refreshObstacles(regionId,false);
     }
     this.chapter=chapter;
+    for(const model of this.parked.values())model.dispose();
+    this.parked.clear();
+    this.modulesKey='invalid';
+    this.dynamic.clear();
     for(const npc of this.npcs) npc.dispose();
     this.npcs=[];
     dropScenery(this.stationRoot);
@@ -147,6 +161,9 @@ export class View {
       if(site.verb==='talk'){
         const npc=new Robot(1.25+this.npcs.length);
         obj=npc.root;this.npcs.push(npc);
+      } else if(vehicleDocks[site.id]) {
+        const model=rideModel(vehicleDocks[site.id]);
+        this.parked.set(site.id,model);obj=model.root;
       } else obj=makeStation(site,region.tint);
       obj.position.set(...site.p);
       this.stationRoot.add(obj);
@@ -156,11 +173,43 @@ export class View {
   }
   private refreshObstacles(region:RegionId,built:boolean) {
     this.shelterBuilt=built;
-    this.obstacles=[...regionSolids(region,built),...(this.activeSceneChapter===12?[...labWalls,...(this.labOpen?[]:[labGate])]:[])].map(({p,size,yaw})=>{
+    this.obstacles=[...regionSolids(region,built),...(expansionTerrain[this.activeSceneChapter]??[]),...(labChapter(this.activeSceneChapter)?[...labWalls,...(this.labOpen?[]:[labGate])]:[])].map(({p,size,yaw})=>{
       const bounds=new T.Box3().setFromCenterAndSize(new T.Vector3(),new T.Vector3(...size));
       return bounds.applyMatrix4(new T.Matrix4().makeRotationY(yaw??0).setPosition(...p));
     });
   }
+  private updateModules(progress:Progress,time:number,title:boolean){
+    const active=title?0:locationChapter(progress);
+    const state=active===18?progress.workshop:undefined;
+    const event=!title&&isV3(active)&&climate(active,time,chapters[active].region).event;
+    const key=active+':'+JSON.stringify(state?.pieces??[])+':'+event;
+    if(key===this.modulesKey)return;
+    this.modulesKey=key;
+    for(const [id] of this.dynamic){
+      this.parked.get(id)?.dispose();this.parked.delete(id);
+    }
+    this.dynamic.clear();
+    dropScenery(this.moduleRoot);this.moduleRoot=new T.Group();this.scene.add(this.moduleRoot);
+    for(const piece of state?.pieces??[])this.moduleRoot.add(makeModule(piece));
+    const spare=liveStations(progress,time).filter(site=>site.id.startsWith('weather-'));
+    const sites=[...baseStations(progress,active),...(!title?spare:[])];
+    for(const site of sites){
+      let obj:T.Object3D;
+      if(site.verb==='vehicle'){
+        const kart=rideModel('kart',state?.paint??0);
+        this.parked.set(site.id,kart);obj=kart.root;
+      }else if(site.id.startsWith('weather-'))obj=makeStation(site,0xe6b378);
+      else continue;
+      obj.position.set(...site.p);this.moduleRoot.add(obj);this.dynamic.set(site.id,{obj,site});
+    }
+    if(this.region)this.refreshObstacles(this.region,this.shelterBuilt);
+    for(const piece of state?.pieces??[]){
+      const [x,,z]=onGrid(piece),[w,h,d]=modules[piece.kind].size;
+      this.obstacles.push(new T.Box3().setFromCenterAndSize(new T.Vector3(0,h/2,0),new T.Vector3(w,h,d))
+        .applyMatrix4(new T.Matrix4().makeRotationY(piece.turn*Math.PI/2).setPosition(x,0,z)));
+    }
+  }
+  capture(){this.photoPending=true;}
   private groundOffsets(player:Player):readonly number[] {
     if(!player.grounded||player.vehicle)return [0,0];
     const cos=Math.cos(player.yaw),sin=Math.sin(player.yaw);
@@ -178,6 +227,15 @@ export class View {
     if(this.region&&(built!==this.shelterBuilt||open!==this.labOpen)){
       this.labOpen=open;this.refreshObstacles(this.region,built);
     }
+    this.updateModules(progress,time,title);
+    if(!title&&isV3(progress.chapter)&&this.region){
+      const sky=climate(locationChapter(progress),time,this.region);
+      this.key.intensity=this.baseLuminosity*(this.region==='garden'?sky.daylight:.78+sky.daylight*.22);
+      if(this.scene.fog instanceof T.FogExp2)this.scene.fog.density=this.region==='garden'?sky.weather==='mist'?.078:sky.weather==='rain'?.056:.039:.037;
+    }else this.key.intensity=this.baseLuminosity;
+    const ball=locationChapter(progress)===18?progress.workshop?.football:undefined;
+    this.football.visible=!title&&!!ball&&ball.remaining>0;
+    if(ball){this.football.position.set(ball.x,.24,ball.z);this.football.rotation.z-=dt*ball.vx;}
     const hero=title?this.menuPlayer:player;
     const units=[player,...others.values()];
     const carriers=!title&&locationChapter(progress)===10?units.filter(unit=>unit.online&&unit.cargo):[];
@@ -190,7 +248,7 @@ export class View {
     }
     if(title) this.menuPlayer.yaw=.20+Math.sin(time*.47)*.16;
     const targetAim=hero.actionTime>0&&!title?stationPosition(progress,goal(progress),time,units):undefined;
-    this.leader.update(hero,dt,false,title,targetAim?Math.atan2(targetAim[0]-hero.x,targetAim[2]-hero.z):undefined,this.groundOffsets(hero),carriers.length===2&&hero.cargo);
+    this.leader.update(hero,dt,false,title,targetAim?Math.atan2(targetAim[0]-hero.x,targetAim[2]-hero.z):undefined,this.groundOffsets(hero),carriers.length===2&&hero.cargo,hero.finish??progress.workshop?.finish,progress.workshop?.paint,progress.workshop?.gear.includes('scanner'));
     for(const [id,avatar] of this.others) if(!others.has(id)||title){
       this.others.delete(id);avatar.root.removeFromParent();
       if(this.avatarPool.length<3)this.avatarPool.push(avatar);else avatar.dispose();
@@ -202,7 +260,7 @@ export class View {
         avatar.root.position.set(p.x,p.y,p.z);this.scene.add(avatar.root);
       }
       avatar.root.visible=p.online;
-      avatar.update(p,dt,true,false,undefined,this.groundOffsets(p),carriers.length===2&&p.cargo);
+      avatar.update(p,dt,true,false,undefined,this.groundOffsets(p),carriers.length===2&&p.cargo,p.finish??progress.workshop?.finish,progress.workshop?.paint,progress.workshop?.gear.includes('scanner'));
     }
     if(this.lastActive!==progress.activated||this.active.size!==progress.activated.length) {
       this.lastActive=progress.activated;
@@ -210,7 +268,7 @@ export class View {
     }
     this.piece?.animate(time,title?this.empty:this.active);
     let npcIndex=0;
-    for(const {obj,site} of this.stations.values()){
+    for(const {obj,site} of [...this.stations.values(),...this.dynamic.values()]){
       const [x,y,z]=!title?stationPosition(progress,site.id,time,units)??site.p:site.p;
       if(site.verb!=='talk'){
         obj.position.x=T.MathUtils.lerp(obj.position.x,x,1-Math.exp(-dt*5));
@@ -219,7 +277,8 @@ export class View {
       }
       obj.visible=(!(site.secret||site.verb==='talk')||!title)&&!(progress.collected.includes(site.id)&&!title)
         && !(site.verb==='carry'&&!title&&(progress.activated.includes(site.id)||player.cargo||[...others.values()].some(p=>p.cargo)))
-        && !(site.verb==='vehicle'&&!title&&(player.vehicle||[...others.values()].some(p=>p.vehicle)));
+        && !(site.verb==='vehicle'&&!title&&units.some(unit=>unit.online&&unit.vehicle&&(unit.ride?unit.ride.id===site.id:!vehicleDocks[site.id])));
+      this.parked.get(site.id)?.tint(progress.workshop?.paint??0);
       if(site.verb==='collect') obj.rotation.y=time*.8;
       if(site.verb==='talk'){
         const npc=this.npcs[npcIndex++];
@@ -261,7 +320,8 @@ export class View {
       this.focus.lerp(this.point.set(close?1.72:.26,1.03,3.95),1-Math.exp(-dt*3.7));
       this.camera.fov=close?58:51;
     }else{
-      this.desired.set(hero.x+Math.sin(rotation)*radius,hero.y+pitch,hero.z+Math.cos(rotation)*radius);
+      const follow=hero.vehicle?radius+1.05:radius;
+      this.desired.set(hero.x+Math.sin(rotation)*follow,hero.y+pitch,hero.z+Math.cos(rotation)*follow);
       this.desired.x=T.MathUtils.clamp(this.desired.x,floorBounds.left+.25,floorBounds.right-.25);
       this.desired.z=T.MathUtils.clamp(this.desired.z,floorBounds.back+.25,floorBounds.front-.25);
       this.focus.lerp(this.point.set(hero.x-Math.sin(rotation)*1.4,hero.y+.8,hero.z-Math.cos(rotation)*1.4),1-Math.exp(-dt*8.5));
@@ -281,6 +341,14 @@ export class View {
     this.camera.lookAt(this.focus);
     this.camera.updateProjectionMatrix();
     if(this.composer) this.composer.render(dt);else this.renderer.render(this.scene,this.camera);
+    if(this.photoPending){
+      this.photoPending=false;
+      if(!navigator.userAgent.includes('; wv)'))this.renderer.domElement.toBlob(blob=>{
+        if(!blob)return;
+        const url=URL.createObjectURL(blob),link=document.createElement('a');
+        link.href=url;link.download='little-units-photo.png';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+      });
+    }
     if(title)return;
     this.fps=T.MathUtils.lerp(this.fps,1/Math.max(dt,.008),.035);
     this.samples++;

@@ -1,7 +1,11 @@
+import { climate, isV3 } from './expansion.js';
+import { modules, onGrid } from './workshop.js';
+import { pilot, updatePassenger, vehicles } from './vehicles.js';
+import type { Momentum } from './vehicles.js';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { chapters, regions, spawn, stationsFor } from './campaign.js';
 import type { Point } from './campaign.js';
-import { ground, labGate, labWalls, regionSolids, shelterOrigin, shelterSolids } from './layout.js';
+import { expansionTerrain, ground, labChapter, labGate, labWalls, regionSolids, shelterOrigin, shelterSolids } from './layout.js';
 import type { Solid } from './layout.js';
 import { batteryCapacity, locationChapter, newPlayer } from './rules.js';
 import type { Drive, Player, Progress } from './rules.js';
@@ -14,7 +18,7 @@ export function surveyorPosition(time:number):Point {
   return [Math.sin(time*.95)*4.3,.53,-3.4+Math.cos(time*.95)*2.1];
 }
 export const initPhysics=()=>RAPIER.init();
-type Body={ body:RAPIER.RigidBody; collider:RAPIER.Collider; vertical:number; jumpHeld:boolean; exposed:number };
+type Body={ body:RAPIER.RigidBody; collider:RAPIER.Collider; vertical:number; jumpHeld:boolean; exposed:number; momentum:Momentum; vehicleId:string };
 export class Physics {
   readonly world=new RAPIER.World({x:0,y:-18,z:0});
   private readonly controller=this.world.createCharacterController(.025);
@@ -23,6 +27,8 @@ export class Physics {
   private surfaces:RAPIER.Collider[]=[];
   private building:RAPIER.Collider[]=[];
   private gate:RAPIER.Collider|null=null;
+  private modules:RAPIER.Collider[]=[];
+  private moduleKey='';
   time=0;
 
   constructor(){
@@ -38,15 +44,17 @@ export class Physics {
     this.surfaces=[];
     for(const collider of this.building) this.world.removeCollider(collider,false);
     this.building=[];
+    for(const collider of this.modules)this.world.removeCollider(collider,false);
+    this.modules=[];this.moduleKey='';
     if(this.gate){this.world.removeCollider(this.gate,false);this.gate=null;}
-    for(const shape of [ground,...regionSolids(chapters[chapter].region)]) this.surfaces.push(this.solid(shape));
-    if(chapter===12){
+    for(const shape of [ground,...regionSolids(chapters[chapter].region),...(expansionTerrain[chapter]??[])]) this.surfaces.push(this.solid(shape));
+    if(labChapter(chapter)){
       for(const shape of labWalls)this.surfaces.push(this.solid(shape));
       this.gate=this.solid(labGate);
     }
     for(const [player,body] of this.bodies) {
       this.sync(player,body);
-      body.vertical=0;
+      body.vertical=0;if(body.vehicleId)body.vehicleId='reset';
       body.exposed=0;
     }
     this.world.step();
@@ -56,6 +64,19 @@ export class Physics {
       .setTranslation(...p).setRotation({x:0,y:Math.sin(yaw/2),z:0,w:Math.cos(yaw/2)}).setCollisionGroups(surfaceGroup));
   }
   syncProgress(progress:Progress) {
+    if(this.loaded===18){
+      const pieces=progress.workshop?.pieces??[];
+      const key=pieces.map(({kind,col,row,turn})=>kind+col+row+turn).join('/');
+      if(key!==this.moduleKey){
+        this.moduleKey=key;
+        for(const collider of this.modules)this.world.removeCollider(collider,false);
+        this.modules=pieces.map(piece=>{
+          const [x,,z]=onGrid(piece),size=modules[piece.kind].size;
+          return this.solid({p:[x,size[1]/2,z],size,yaw:piece.turn*Math.PI/2});
+        });
+        this.world.step();
+      }
+    }
     if(this.gate&&progress.activated.includes('lab-fuse')){this.world.removeCollider(this.gate,false);this.gate=null;this.world.step();}
     if(chapters[locationChapter(progress)].region==='underground'&&progress.activated.includes('base')&&!this.building.length) {
       this.building=shelterSolids.map(shape=>this.solid(shape));
@@ -74,7 +95,7 @@ export class Physics {
   private add(player:Player):Body {
     const body=this.world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(player.x,player.y+centerHeight,player.z));
     const collider=this.world.createCollider(RAPIER.ColliderDesc.capsule(.31,.43).setCollisionGroups(bodyGroup),body);
-    const record={body,collider,vertical:0,jumpHeld:false,exposed:0};
+    const record={body,collider,vertical:0,jumpHeld:false,exposed:0,momentum:{vx:0,vz:0,heading:player.yaw,vertical:0},vehicleId:''};
     this.bodies.set(player,record);
     return record;
   }
@@ -91,9 +112,22 @@ export class Physics {
     const record=this.bodies.get(p);
     if(record){this.sync(p,record);record.vertical=0;}
   }
-  move(p:Player,input:Drive,progress:Progress):string|undefined {
+  move(p:Player,input:Drive,progress:Progress,units:readonly Player[]=[p]):string|undefined {
     this.syncProgress(progress);
     const record=this.bodies.get(p)??this.add(p);
+    if(updatePassenger(p,units)){
+      this.sync(p,record);p.actionTime=Math.max(0,p.actionTime-fixedStep);
+      return;
+    }
+    const vehicleId=p.ride?.id??'';
+    if(vehicleId!==record.vehicleId){
+      const spec=p.ride?vehicles[p.ride.kind]:undefined;
+      const shape=spec?RAPIER.ColliderDesc.cuboid(spec.width,.73,spec.length):RAPIER.ColliderDesc.capsule(.31,.43);
+      this.world.removeCollider(record.collider,false);
+      record.collider=this.world.createCollider(shape.setCollisionGroups(bodyGroup),record.body);
+      record.vehicleId=vehicleId;record.momentum={vx:0,vz:0,heading:p.yaw,vertical:0};
+      this.sync(p,record);
+    }
     const bodyPosition=record.body.translation();
     if(Math.hypot(bodyPosition.x-p.x,bodyPosition.y-p.y-centerHeight,bodyPosition.z-p.z)>.4) {
       this.sync(p,record);
@@ -102,13 +136,14 @@ export class Physics {
     const dt=fixedStep;
     const chapter=locationChapter(progress);
     const region=regions[chapters[chapter].region];
-    const low=chapter===5&&progress.activated.includes('gravity');
+    const low=(chapter===5||chapter===17)&&progress.activated.includes('gravity');
     const magnitude=Math.hypot(input.x,input.z);
     const limit=Math.max(1,magnitude);
     const speed=(p.vehicle?(input.sprint?10.1:7.6):(input.sprint?6.6:4.2))*(p.battery<20?.75:1)*(p.cargo?.8:1);
     let x=input.x/limit*speed;
     let z=input.z/limit*speed;
-    if(region===regions.workshop && Math.abs(p.x+5)<1.6&&Math.abs(p.z+5)<1.15&&p.y>.75) x+=1.4;
+    if(isV3(chapter)&&region===regions.workshop&&p.y>1.35&&Math.abs(p.x+6)<2.55&&Math.abs(p.z+5.2)<1.55)x+=progress.activated.includes('belt-switch')?2.15:.48;
+    if(!isV3(chapter)&&region===regions.workshop && Math.abs(p.x+5)<1.6&&Math.abs(p.z+5)<1.15&&p.y>.75) x+=1.4;
     if(region===regions.kitchen && p.z < -4 && p.z > -7 && Math.abs(p.x)<2) {
       x+=Math.sin(this.time*2.3)*1.65;
     }
@@ -119,6 +154,11 @@ export class Physics {
     }
     record.jumpHeld=input.jump;
     record.vertical-= (low?8.8:18)*dt;
+    if(p.ride){
+      const rain=isV3(chapter)&&climate(chapter,this.time,chapters[chapter].region).weather==='rain';
+      const ride=pilot(p.ride.kind,record.momentum,p,input,dt,progress.workshop?.gear.includes('suspension'),rain);
+      x=ride.x;z=ride.z;record.vertical=ride.y-.3*Number(!ride.airborne&&p.ride.kind!=='board'&&p.ride.kind!=='skiff');
+    }
     const wasGrounded=p.grounded;
     this.controller.computeColliderMovement(record.collider,{x:x*dt,y:record.vertical*dt,z:z*dt},
       undefined,bodyGroup);
@@ -130,20 +170,21 @@ export class Physics {
     if(record.vertical>0&&delta.y<record.vertical*dt*.5) record.vertical=0;
     if(p.grounded&&record.vertical<0) record.vertical=-1.2;
     p.speed=Math.hypot(delta.x,delta.z)/dt;
-    if(magnitude>.12) p.yaw=Math.atan2(input.x,input.z);
+    if(p.ride)p.yaw=record.momentum.heading;
+    else if(magnitude>.12)p.yaw=Math.atan2(input.x,input.z);
     if(!wasGrounded&&p.grounded) {p.action='land';p.actionTime=.24;}
     p.actionTime=Math.max(0,p.actionTime-dt);
     p.motion=p.vehicle?'drive':!p.grounded?(record.vertical>=0?'jump':'fall'):p.speed>.22?(input.sprint?'sprint':'walk'):'idle';
     const water=region.hazard;
     const wet=water&&p.y<.33&&Math.abs(p.x-water.x)<water.rx&&Math.abs(p.z-water.z)<water.rz;
     const [gx,,gz]=surveyorPosition(this.time);
-    const nearGuardian=(chapter===4||chapter===10&&!progress.activated.includes('rescue-dock'))&&Math.hypot(p.x-gx,p.z-gz)<1.35&&p.y<1.15;
+    const nearGuardian=(chapter===4||chapter===16&&!progress.activated.includes('signal-panel')||chapter===10&&!progress.activated.includes('rescue-dock'))&&Math.hypot(p.x-gx,p.z-gz)<1.35&&p.y<1.15;
     record.exposed=wet||nearGuardian?record.exposed+dt:Math.max(0,record.exposed-dt*2);
     if(record.exposed>.22) p.battery=Math.max(0,p.battery-dt*(wet?52:72)/(1+progress.upgrades*.3));
     if(p.battery===0||p.y< -4){
       const safe=checkpointPlayer(progress);
       p.x=safe.x;p.y=safe.y;p.z=safe.z;
-      p.battery=batteryCapacity(progress);p.vehicle=false;p.cargo=false;p.race=null;record.vertical=0;record.exposed=0;
+      p.battery=batteryCapacity(progress);delete p.ride;p.vehicle=false;p.cargo=false;p.race=null;record.vertical=0;record.exposed=0;
       this.sync(p,record);
       return 'Recovered at the last safe checkpoint.';
     }
@@ -159,6 +200,7 @@ export function checkpointPlayer(progress:Progress):Player {
   const safe=stationsFor(chapter).find(site=>!progress.ending&&site.id===chapters[chapter].steps[progress.step-1]&&site.verb==='talk');
   if(safe){player.x=safe.p[0];player.z=safe.p[2]+.9;}
   if(!progress.ending&&chapter===11&&progress.step>=2){player.x=5.8;player.z=-5.7;}
+  if(!progress.ending&&chapter===18&&progress.step>=2){player.x=-11.4;player.z=-4.3;}
   if(!progress.ending&&chapter===12&&progress.step>=2){player.x=9.2;player.z=4.5;}
   return player;
 }

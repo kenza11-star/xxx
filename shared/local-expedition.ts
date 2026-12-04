@@ -1,3 +1,4 @@
+import { tickFootball } from './workshop.js';
 import { Physics, checkpointPlayer, fixedStep } from './physics.js';
 import { act, cleanDrive, cooperativeDrive, loadProgress, locationChapter, neutral, tickRace } from './rules.js';
 import type { Drive, Player, Progress } from './rules.js';
@@ -67,13 +68,14 @@ export class LocalExpedition {
     const all=[...this.members.values()].map(member=>member.player);
     for(const [id,member] of this.members) {
       const recent=this.tick-member.lastInput<12;
-      const result=this.physics.move(member.player,cooperativeDrive(this.progress,member.player,all,recent?{...member.drive,jump:member.jump||member.drive.jump}:neutral),this.progress);
+      const result=this.physics.move(member.player,cooperativeDrive(this.progress,member.player,all,recent?{...member.drive,jump:member.jump||member.drive.jump}:neutral),this.progress,all);
       member.jump=false;
       if(result) notice(id,result);
       const race=tickRace(this.progress,member.player,fixedStep,all);
       if(race) notice(id,race,!member.player.race);
     }
     this.physics.step();
+    if(tickFootball(this.progress,all,fixedStep))notice(all.length?'host':'','Football finished. Check your best score in the Workshop panel.',true);
   }
   snapshot():ExpeditionFrame {
     return {
