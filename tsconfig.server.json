@@ -1,0 +1,5 @@
+{
+  "extends":"./tsconfig.json",
+  "compilerOptions":{"noEmit":false,"rootDir":".","outDir":"build-server","lib":["ES2022"],"types":["node"]},
+  "include":["server","shared"]
+}

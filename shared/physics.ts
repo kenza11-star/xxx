@@ -1,0 +1,138 @@
+import RAPIER from '@dimforge/rapier3d-compat';
+import { chapters, regions, spawn, stationsFor } from './campaign.js';
+import type { Point } from './campaign.js';
+import { batteryCapacity, locationChapter, newPlayer } from './rules.js';
+import type { Drive, Player, Progress } from './rules.js';
+
+export const fixedStep=1/30;
+const bodyGroup=0x00020001;
+const surfaceGroup=0x00010002;
+const centerHeight=.57;
+export function surveyorPosition(time:number):Point {
+  return [Math.sin(time*.95)*4.3,.53,-3.4+Math.cos(time*.95)*2.1];
+}
+export const initPhysics=()=>RAPIER.init();
+type Body={ body:RAPIER.RigidBody; collider:RAPIER.Collider; vertical:number; jumpHeld:boolean; exposed:number };
+export class Physics {
+  readonly world=new RAPIER.World({x:0,y:-18,z:0});
+  private readonly controller=this.world.createCharacterController(.025);
+  private readonly bodies=new Map<Player,Body>();
+  private loaded=-1;
+  private surfaces:RAPIER.Collider[]=[];
+  time=0;
+
+  constructor(){
+    this.controller.enableSnapToGround(.18);
+    this.controller.enableAutostep(.26,.23,false);
+    this.world.timestep=fixedStep;
+  }
+  setChapter(chapter:number) {
+    if(this.loaded===chapter) return;
+    this.loaded=chapter;
+    this.time=0;
+    for(const collider of this.surfaces) this.world.removeCollider(collider,false);
+    this.surfaces=[];
+    const add=(p:Point,size:Point)=>{
+      this.surfaces.push(this.world.createCollider(RAPIER.ColliderDesc.cuboid(size[0]/2,size[1]/2,size[2]/2)
+        .setTranslation(...p).setCollisionGroups(surfaceGroup)));
+    };
+    add([0,-.5,0],[23,1,27]);
+    add([-11.6,3,0],[1,7,28]); add([11.6,3,0],[1,7,28]);
+    add([0,3,-13.2],[24,7,1]); add([0,3,12.2],[24,7,1]);
+    for(const solid of regions[chapters[chapter].region].solids) add(solid.p,solid.size);
+    for(const [player,body] of this.bodies) {
+      this.sync(player,body);
+      body.vertical=0;
+      body.exposed=0;
+    }
+    this.world.step();
+  }
+  private add(player:Player):Body {
+    const body=this.world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(player.x,player.y+centerHeight,player.z));
+    const collider=this.world.createCollider(RAPIER.ColliderDesc.capsule(.25,.29).setCollisionGroups(bodyGroup),body);
+    const record={body,collider,vertical:0,jumpHeld:false,exposed:0};
+    this.bodies.set(player,record);
+    return record;
+  }
+  remove(player:Player) {
+    const record=this.bodies.get(player);
+    if(record){this.world.removeRigidBody(record.body);this.bodies.delete(player);}
+  }
+  private sync(p:Player,record:Body) {
+    const pos={x:p.x,y:p.y+centerHeight,z:p.z};
+    record.body.setTranslation(pos,false);
+    record.body.setNextKinematicTranslation(pos);
+  }
+  reconcile(p:Player) {
+    const record=this.bodies.get(p);
+    if(record){this.sync(p,record);record.vertical=0;}
+  }
+  move(p:Player,input:Drive,progress:Progress):string|undefined {
+    const record=this.bodies.get(p)??this.add(p);
+    const bodyPosition=record.body.translation();
+    if(Math.hypot(bodyPosition.x-p.x,bodyPosition.y-p.y-centerHeight,bodyPosition.z-p.z)>.4) {
+      this.sync(p,record);
+      record.vertical=0;
+    }
+    const dt=fixedStep;
+    const chapter=locationChapter(progress);
+    const region=regions[chapters[chapter].region];
+    const low=chapter===5&&progress.activated.includes('gravity');
+    const magnitude=Math.hypot(input.x,input.z);
+    const limit=Math.max(1,magnitude);
+    const speed=(p.vehicle?(input.sprint?10.1:7.6):(input.sprint?6.6:4.2))*(p.battery<20?.75:1)*(p.cargo?.8:1);
+    let x=input.x/limit*speed;
+    let z=input.z/limit*speed;
+    if(region===regions.workshop && Math.abs(p.x+5)<1.6&&Math.abs(p.z+5)<1.15&&p.y>.75) x+=1.4;
+    if(region===regions.kitchen && p.z < -4 && p.z > -7 && Math.abs(p.x)<2) {
+      x+=Math.sin(this.time*2.3)*1.65;
+    }
+    if(p.grounded && record.vertical<0) record.vertical=-1.2;
+    if(input.jump&&!record.jumpHeld&&p.grounded&&!p.vehicle) {
+      record.vertical=low?7.9:5.95;
+      p.grounded=false;
+    }
+    record.jumpHeld=input.jump;
+    record.vertical-= (low?8.8:18)*dt;
+    const wasGrounded=p.grounded;
+    this.controller.computeColliderMovement(record.collider,{x:x*dt,y:record.vertical*dt,z:z*dt},
+      undefined,bodyGroup);
+    const delta=this.controller.computedMovement();
+    p.x+=delta.x;
+    p.y+=delta.y;
+    p.z+=delta.z;
+    p.grounded=this.controller.computedGrounded();
+    if(record.vertical>0&&delta.y<record.vertical*dt*.5) record.vertical=0;
+    if(p.grounded&&record.vertical<0) record.vertical=-1.2;
+    p.speed=Math.hypot(delta.x,delta.z)/dt;
+    if(magnitude>.12) p.yaw=Math.atan2(input.x,input.z);
+    if(!wasGrounded&&p.grounded) {p.action='land';p.actionTime=.24;}
+    p.actionTime=Math.max(0,p.actionTime-dt);
+    p.motion=p.vehicle?'drive':!p.grounded?(record.vertical>=0?'jump':'fall'):p.speed>.22?(input.sprint?'sprint':'walk'):'idle';
+    const water=region.hazard;
+    const wet=water&&p.y<.33&&Math.abs(p.x-water.x)<water.rx&&Math.abs(p.z-water.z)<water.rz;
+    const [gx,,gz]=surveyorPosition(this.time);
+    const nearGuardian=chapter===4&&Math.hypot(p.x-gx,p.z-gz)<1.35&&p.y<1.15;
+    record.exposed=wet||nearGuardian?record.exposed+dt:Math.max(0,record.exposed-dt*2);
+    if(record.exposed>.22) p.battery=Math.max(0,p.battery-dt*(wet?52:72)/(1+progress.upgrades*.3));
+    if(p.battery===0||p.y< -4){
+      const last=stationsFor(chapter).find(site=>!progress.ending&&site.id===chapters[chapter].steps[progress.step-1]);
+      const checkpoint=last?.verb==='talk'&&last.p[1]===0?last.p:spawn;
+      p.x=checkpoint[0];p.y=checkpoint[1];p.z=checkpoint[2]+.7;
+      p.battery=batteryCapacity(progress);p.vehicle=false;p.cargo=false;p.race=null;record.vertical=0;record.exposed=0;
+      this.sync(p,record);
+      return 'Recovered at the last safe checkpoint.';
+    }
+    record.body.setNextKinematicTranslation({x:p.x,y:p.y+centerHeight,z:p.z});
+  }
+  step() { this.world.step(); this.time+=fixedStep; }
+  dispose() { this.world.free();this.bodies.clear(); }
+}
+export function checkpointPlayer(progress:Progress):Player {
+  const player=newPlayer();
+  player.battery=batteryCapacity(progress);
+  const chapter=locationChapter(progress);
+  const safe=stationsFor(chapter).find(site=>!progress.ending&&site.id===chapters[chapter].steps[progress.step-1]&&site.verb==='talk');
+  if(safe){player.x=safe.p[0];player.z=safe.p[2]+.9;}
+  return player;
+}

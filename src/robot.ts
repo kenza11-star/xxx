@@ -1,0 +1,126 @@
+import * as T from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { contactMaterial } from './scenery.js';
+import type { Player } from '../shared/rules.js';
+
+const faces=[0xeafaff,0xffc984,0x9bffd0,0xe4caff];
+const expressionScale=[[1,1],[1.17,.78],[.91,.71],[1.25,1.22],[1.06,.81],[1,.25],[1.14,.56],[.86,.38],[1,.66]];
+let source:Awaited<ReturnType<GLTFLoader['loadAsync']>>;
+export async function loadRobot() { source=await new GLTFLoader().loadAsync('/assets/robot_reference.glb'); }
+const ease=(a:number,b:number,amount:number)=>a+(b-a)*amount;
+export class Robot {
+  root=new T.Group();
+  private model=source.scene.clone(true);
+  private bob=this.node('Bodypivot');
+  private head=this.node('Headpivot');
+  private arms=[this.node('ArmL'),this.node('ArmR')];
+  private legs=[this.node('LegL'),this.node('LegR')];
+  private eyes=['EyeL','EyeR'].map(name=>this.node(name) as T.Mesh<T.BufferGeometry,T.MeshStandardMaterial>);
+  private chassis=new T.Group();
+  private cargo=new T.Group();
+  private shadow=new T.Mesh(new T.PlaneGeometry(1.55,1.2),contactMaterial());
+  private mixer=new T.AnimationMixer(this.model);
+  private idle=this.mixer.clipAction(source.animations.find(clip=>clip.name==='Idle')!);
+  private phase=0;
+  private age=0;
+  private drive=0;
+  private offsets={headX:0,headZ:0,torso:0,body:0};
+  private footPositions=[new T.Vector3(),new T.Vector3()];
+  private material:T.MeshStandardMaterial;
+  private cartMaterials:T.Material[]=[];
+  private cartGeometries:T.BufferGeometry[]=[];
+
+  private node(name:string):T.Object3D {
+    let result:T.Object3D|undefined;
+    this.model.traverse(node=>{if(node.name.replace(/[^a-z]/gi,'').toLowerCase()===name.toLowerCase()) result=node;});
+    if(!result) throw new Error('Missing robot joint: '+name);
+    return result;
+  }
+  constructor(private readonly idleOffset=0) {
+    this.root.add(this.chassis,this.model,this.cargo,this.shadow);
+    this.shadow.rotation.x=-Math.PI/2;
+    this.shadow.position.y=.035;
+    this.model.scale.setScalar(.69);
+    this.material=this.eyes[0].material.clone();
+    for(const eye of this.eyes) eye.material=this.material;
+    this.model.traverse(node=>{if(node instanceof T.Mesh){node.castShadow=true;node.receiveShadow=true;}});
+    this.idle.play();this.idle.time=idleOffset;
+    const cart=(geometry:T.BufferGeometry,color:number,x:number,y:number,z:number)=>{
+      const mat=new T.MeshStandardMaterial({color,metalness:.29,roughness:.54});
+      const part=new T.Mesh(geometry,mat);
+      part.position.set(x,y,z);part.castShadow=true;
+      this.chassis.add(part);this.cartMaterials.push(mat);this.cartGeometries.push(geometry);
+      return part;
+    };
+    this.cargo.add(cart(new T.BoxGeometry(.59,.38,.48),0xdc9d54,0,.52,.53));
+    this.cargo.add(cart(new T.BoxGeometry(.6,.08,.49),0x252b25,0,.72,.53));
+    cart(new T.BoxGeometry(1.3,.29,1.92),0xa95f39,0,.33,0);
+    cart(new T.BoxGeometry(1.27,.08,.24),0xc9b378,0,.47,.9);
+    for(const x of [-.7,.7]) for(const z of [-.61,.61]) {
+      cart(new T.CylinderGeometry(.27,.27,.28,13),0x242827,x,.26,z).rotation.z=Math.PI/2;
+      cart(new T.CylinderGeometry(.145,.145,.29,8),0x9c896d,x,.26,z).rotation.z=Math.PI/2;
+    }
+  }
+  update(p:Player,dt:number,interpolate=false,title=false) {
+    this.age+=dt;
+    const blend=1-Math.exp(-dt*11);
+    const correction=interpolate?1-Math.exp(-dt*13):1;
+    this.root.position.x=ease(this.root.position.x,p.x,correction);
+    this.root.position.y=ease(this.root.position.y,p.y,correction);
+    this.root.position.z=ease(this.root.position.z,p.z,correction);
+    const desiredYaw=p.yaw;
+    const angle=Math.atan2(Math.sin(desiredYaw-this.root.rotation.y),Math.cos(desiredYaw-this.root.rotation.y));
+    this.root.rotation.y+=angle*(1-Math.exp(-dt*(title?5:14)));
+    const moving=p.motion==='walk'||p.motion==='sprint';
+    this.drive=ease(this.drive,moving?Math.min(1,p.speed/4):0,blend);
+    this.phase+=dt*Math.max(0,p.speed)*2.6;
+    this.idle.setEffectiveWeight((1-this.drive)*.55+.12);
+    this.mixer.update(dt);
+    const rest=p.actionTime>0&&(p.action==='rest'||p.action==='Rest');
+    const land=p.actionTime>0&&p.action==='land';
+    const climb=p.actionTime>0&&p.action==='climb';
+    const using=p.actionTime>0&&['use','pulse','magnet','build','talk','repair','plate','carry','push','deliver'].includes(p.action);
+    const waving=p.actionTime>0&&['Wave','Thanks','Over here','Need help','Ready'].includes(p.action);
+    const stride=Math.sin(this.phase);
+    const energy=this.drive*(p.motion==='sprint'?.91:.66);
+    const airborne=p.grounded?0:p.motion==='jump'?1:.68;
+    this.shadow.visible=p.grounded&&!p.vehicle;
+    this.chassis.visible=p.vehicle;
+    this.cargo.visible=p.cargo;
+    this.offsets.body=ease(this.offsets.body,(p.vehicle?.44:0)-(rest?.16:0)-(land?.08:0),blend);
+    this.model.position.y=this.offsets.body+Math.abs(stride)*energy*.036;
+    this.bob.rotation.x=ease(this.bob.rotation.x,moving?.09+energy*.1:0,blend);
+    this.offsets.headX=ease(this.offsets.headX,rest?.38:using?.13:moving?-.08:0,blend);
+    this.offsets.headZ=ease(this.offsets.headZ,title?Math.sin(this.age*.64)*.07:Math.cos(this.phase)*energy*.043,blend);
+    this.head.rotateX(this.offsets.headX);
+    this.head.rotateZ(this.offsets.headZ);
+    for(let i=0;i<2;i++){
+      const side=i===0?1:-1;
+      const leg=this.legs[i],arm=this.arms[i];
+      leg.rotation.x=ease(leg.rotation.x,side*stride*energy+(i===0?-.46:.3)*airborne+(rest?-.71:0),blend);
+      const foot=this.footPositions[i];
+      foot.set(0,0,Math.max(0,side*Math.sin(this.phase))*.1*energy);
+      leg.position.y=.37+Math.abs(leg.rotation.x)*.025+foot.z;
+      const swing=-side*stride*energy*.57-airborne*.33-(using||p.cargo?.65:0)-(climb?.8:0);
+      arm.rotation.x=ease(arm.rotation.x,waving&&i===1?-2.25+Math.sin(this.age*17)*.31:swing,blend);
+      arm.rotation.z=ease(arm.rotation.z,waving&&i===1?.35:side*.11,blend);
+    }
+    const display=p.expression|| (p.battery<20?7:rest?6:p.motion==='jump'?3:p.action==='pulse'&&p.actionTime>0?8:waving?1:0);
+    const [sx,sy]=expressionScale[display]??expressionScale[0];
+    const blinkTime=(this.age+this.idleOffset)%4.25;
+    const blink=blinkTime>4.06?1-Math.sin((blinkTime-4.06)/.19*Math.PI)*.94:1;
+    for(let i=0;i<this.eyes.length;i++){
+      const eye=this.eyes[i];
+      eye.scale.set(sx,sy*blink*(display===4&&i===1?.67:1),1);
+      eye.rotation.z=display===2||display===5?(i===0?1:-1)*(display===5?.25:-.15):0;
+      eye.position.x=(i===0?-.245:.245)+(display===8?Math.sin(this.age*8)*.14:0);
+    }
+    this.material.emissive.setHex(display===7?0xff7047:faces[p.color]??faces[0]);
+    this.material.emissiveIntensity=display===7?.64+Math.sin(this.age*5)*.32:1.65;
+  }
+  dispose(){
+    this.mixer.stopAllAction();this.mixer.uncacheRoot(this.model);
+    this.root.removeFromParent();this.material.dispose();this.shadow.geometry.dispose();
+    this.cartMaterials.forEach(m=>m.dispose());this.cartGeometries.forEach(g=>g.dispose());
+  }
+}

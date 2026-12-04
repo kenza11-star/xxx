@@ -1,0 +1,94 @@
+import type { Drive } from '../shared/rules.js';
+import type { Prefs } from './storage.js';
+
+export class Input {
+  rotation=0;
+  pitch=4.15;
+  radius=6.5;
+  private keys=new Set<string>();
+  private movement={x:0,z:0};
+  private moveId:number|null=null;
+  private lookId:number|null=null;
+  private lookX=0;
+  private lookY=0;
+  private touchJump=false;
+  private touchSprint=false;
+  private jumpQueued=false;
+
+  constructor(private prefs:Prefs,private active:()=>boolean,private command:(key:string)=>void) {
+    window.addEventListener('keydown',event=>{
+      if(event.target instanceof HTMLInputElement||event.target instanceof HTMLSelectElement||event.target instanceof HTMLButtonElement&&['Space','Enter'].includes(event.code)&&!this.active()) return;
+      if(!event.repeat) {
+        if(event.code===this.prefs.jump&&this.active()) this.jumpQueued=true;
+        this.command(event.code);
+      }
+      if(!this.active()) return;
+      this.keys.add(event.code);
+      if(['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight',this.prefs.interact,this.prefs.jump].includes(event.code)) event.preventDefault();
+    });
+    window.addEventListener('keyup',event=>{this.keys.delete(event.code);});
+    window.addEventListener('blur',()=>this.clear());
+    const joystick=document.querySelector<HTMLElement>('#joystick')!;
+    const stick=document.querySelector<HTMLElement>('#stick')!;
+    const move=(event:PointerEvent)=>{
+      const {left,top,width,height}=joystick.getBoundingClientRect();
+      const x=(event.clientX-left-width/2)/(width*.34),z=(event.clientY-top-height/2)/(height*.34);
+      const len=Math.max(1,Math.hypot(x,z));
+      this.movement={x:x/len,z:z/len};
+      stick.style.transform='translate('+this.movement.x*33+'px,'+this.movement.z*33+'px)';
+    };
+    joystick.addEventListener('pointerdown',event=>{
+      if(!this.active()||this.moveId!==null) return;
+      this.moveId=event.pointerId;joystick.setPointerCapture(event.pointerId);move(event);
+    });
+    joystick.addEventListener('pointermove',event=>{if(event.pointerId===this.moveId) move(event);});
+    const release=(event:PointerEvent)=>{
+      if(event.pointerId!==this.moveId) return;
+      this.moveId=null;this.movement={x:0,z:0};stick.style.transform='';
+    };
+    for(const type of ['pointerup','pointercancel','lostpointercapture']) joystick.addEventListener(type,event=>release(event as PointerEvent));
+    for(const selector of ['#world','#look']){
+      const canvas=document.querySelector<HTMLElement>(selector)!;
+      canvas.addEventListener('pointerdown',event=>{
+        if(!this.active()||this.lookId!==null||(event.pointerType==='mouse'&&event.button!==0)) return;
+        canvas.setPointerCapture(event.pointerId);this.lookId=event.pointerId;this.lookX=event.clientX;this.lookY=event.clientY;
+      });
+      canvas.addEventListener('pointermove',event=>{
+        if(!this.active()||event.pointerId!==this.lookId) return;
+        this.rotation-=(event.clientX-this.lookX)*.008*this.prefs.sensitivity;
+        this.pitch=Math.min(7,Math.max(1.35,this.pitch+(event.clientY-this.lookY)*.012*this.prefs.sensitivity));
+        this.lookX=event.clientX;this.lookY=event.clientY;
+      });
+      for(const type of ['pointerup','pointercancel','lostpointercapture']) canvas.addEventListener(type,event=>{
+        if((event as PointerEvent).pointerId===this.lookId) this.lookId=null;
+      });
+      canvas.addEventListener('wheel',event=>{
+        if(!this.active())return;
+        event.preventDefault();this.radius=Math.min(9.2,Math.max(3.4,this.radius+event.deltaY*.006));
+      },{passive:false});
+    }
+    const bind=(id:string,update:(down:boolean)=>void)=>{
+      const el=document.getElementById(id)!;
+      el.addEventListener('pointerdown',event=>{if(this.active()){el.setPointerCapture(event.pointerId);update(true);}});
+      for(const type of ['pointerup','pointercancel','lostpointercapture']) el.addEventListener(type,()=>update(false));
+    };
+    bind('touch-jump',down=>{this.touchJump=down;if(down)this.jumpQueued=true;});
+    bind('touch-sprint',down=>{this.touchSprint=down;});
+  }
+  clear() {
+    this.keys.clear();this.movement={x:0,z:0};this.moveId=null;this.lookId=null;
+    this.touchJump=false;this.touchSprint=false;this.jumpQueued=false;
+    document.querySelector<HTMLElement>('#stick')!.style.transform='';
+  }
+  orient(){this.rotation=0;this.pitch=4.15;this.radius=6.5;}
+  read():Drive {
+    const k=(a:string,b:string)=>Number(this.keys.has(a)||this.keys.has(b));
+    const localX=k('KeyD','ArrowRight')-k('KeyA','ArrowLeft')+this.movement.x;
+    const localZ=k('KeyS','ArrowDown')-k('KeyW','ArrowUp')+this.movement.z;
+    const sin=Math.sin(this.rotation),cos=Math.cos(this.rotation);
+    const jump=this.keys.has(this.prefs.jump)||this.touchJump||this.jumpQueued;
+    this.jumpQueued=false;
+    return {x:localX*cos+localZ*sin,z:localZ*cos-localX*sin,jump,
+      sprint:this.keys.has('ShiftLeft')||this.keys.has('ShiftRight')||this.touchSprint};
+  }
+}

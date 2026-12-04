@@ -1,1 +1,73 @@
-# xxx
+# LITTLE UNITS
+
+Little Units is a third-person 3D adventure for one to four robots in an oversized house. The eight-chapter campaign starts in the workshop and reaches the bedroom, kitchen, backyard, underground research floor and digital world. It ends with a choice about the house network.
+
+## Play locally
+
+Use Node.js 22 or later.
+
+```sh
+npm ci
+npm run build
+npm start
+```
+
+Open **http://localhost:2567**. **Play** starts the solo campaign. **Continue** restores its last checkpoint. For multiplayer, open **Multiplayer**, create a room and share its code. Guests enter that code in the same panel.
+
+| Action | Desktop | Touch |
+| --- | --- | --- |
+| Move | WASD or arrow keys | Left stick |
+| Sprint | Shift | Run |
+| Look and zoom | Drag and scroll | Drag the right side |
+| Reset camera | C | — |
+| Jump | Space | Up arrow |
+| Context action | E | Act |
+| Map, journal, inventory, signals | M, J, I, R | HUD buttons |
+| Pause and settings | Esc | Pause button |
+
+Settings include four graphics presets, camera sensitivity, audio, alternate jump and action keys, left-handed touch layout, and display colors and expressions. Players on touch devices start at Low. Solo progress saves to IndexedDB after mission changes, discoveries and race finishes. Save and load controls are also available from the pause menu. After the ending, open the map to revisit districts and collect missed archives.
+
+### Co-op over a hotspot
+
+Run the game server on a computer with the production build. Connect the players to the same Wi-Fi or hotspot and share the host computer’s LAN address, for example `http://192.168.1.20:2567`. Open the game at that address on each device. Allow the chosen port through the host firewall and use a network that permits devices to reach each other. The game is served locally and works when the hotspot has no internet access. Once in the game, each player uses the same local server address in the Multiplayer panel.
+
+## Deployment
+
+### Vercel frontend
+
+Import this repository as a Vite project. The included configuration builds the static frontend and publishes `dist`. Set `VITE_MULTIPLAYER_URL` to the public HTTPS address of the separate multiplayer server if co-op should connect there by default. Players can also enter a server address themselves. The first successful visit downloads the offline files. An HTTPS deployment or localhost can install the PWA. A plain HTTP LAN address can serve the game and same-origin multiplayer.
+
+### Multiplayer server
+
+Run the same build and start commands on a Node.js host, or build and run the included container.
+
+```sh
+docker build -t little-units .
+docker run --rm -p 2567:2567 -v little-units:/data little-units
+```
+
+Use an HTTPS reverse proxy that forwards WebSocket upgrades and the `/matchmake/` routes to the Node service. `GET /health` returns the health status. The server reads `PORT` (default `2567`), `LITTLE_UNITS_DATA` (default `session-data`), and `LITTLE_UNITS_FRONTEND` (default `dist`). Keep the data directory on persistent storage with access limited to the server account. Use a single instance for each data directory.
+
+The Colyseus server validates movement and actions, simulates Rapier physics and owns shared campaign state. Each browser predicts its own movement and interpolates the other units. A disconnected unit can reclaim its seat for 35 seconds. The host can reopen a saved expedition from the same browser and server address after its room closes. The reopened expedition has a new code and starts at a checkpoint. Campaign objectives, archive logs, inventory, upgrades, construction, endings and best times are saved. Exact positions, carried batteries, live races and room codes belong to the active session.
+
+## Development and verification
+
+```sh
+npm ci
+npm run typecheck
+npm test
+npm run build
+npx playwright install chromium
+npm run test:e2e
+```
+
+The browser suite uses system Chromium when available. Set `PLAYWRIGHT_CHROMIUM_EXECUTABLE` to select another executable, or install Playwright’s Chromium. The tests exercise the eight-chapter physics route, both ending decisions, co-op plate and solo weight solutions, cargo, racing, four-client room capacity and persistence, two browser clients and reconnection, keyboard and touch controls, and offline save/load. For development, run `npm run dev` and optionally `npm run dev:server` in another shell.
+
+## Scope and hardware status
+
+- Rendering uses hand-authored scene layouts and modeled props, PBR textures, HDR environment lighting, soft shadow maps, contact shadows, fog, weather and optional bloom. Full-screen ambient occlusion, GPU-compressed textures and baked lightmaps are outside this build.
+- The furnished relay shelter is the available construction recipe. The campaign uses authored district connections, with district travel available after the ending. The racing events compare best times within a solo save or multiplayer expedition.
+- The supplied GLB keeps its mesh and facial screen. Additional motion runs on its original pivots and blends with its idle animation. Some interactions, including root climbing and crate placement, use short transitions to authored positions.
+- Mobile input is verified in landscape Chromium emulation. Stable 30 FPS on a physical POCO C71 and hotspot play between physical devices still need hardware verification. The multiplayer service is packaged for self-hosting and the Vercel build is configured.
+
+See [asset credits and licenses](ASSET_CREDITS.md).

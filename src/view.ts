@@ -1,0 +1,238 @@
+import * as T from 'three';
+import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { chapters, raceRoute, regions, stationsFor } from '../shared/campaign.js';
+import type { RegionId, Station } from '../shared/campaign.js';
+import { goal, locationChapter, newPlayer, stationPosition } from '../shared/rules.js';
+import type { Player, Progress } from '../shared/rules.js';
+import { dropScenery, makeScenery, makeStation } from './scenery.js';
+import type { SetPiece } from './scenery.js';
+import { Robot } from './robot.js';
+
+const fullDpr=[.7,.92,1.24,1.55];
+export class View {
+  scene=new T.Scene();
+  camera=new T.PerspectiveCamera(54,1,.065,70);
+  renderer:T.WebGLRenderer;
+  private key=new T.DirectionalLight(0xffdaa5,3.6);
+  private fill=new T.DirectionalLight(0x8dbecf,1.2);
+  private hemisphere=new T.HemisphereLight(0xe5e7d8,0x666451,2);
+  private composer:EffectComposer|null=null;
+  private bloom:UnrealBloomPass|null=null;
+  private output:OutputPass|null=null;
+  private env:T.Texture|null=null;
+  private piece:SetPiece|null=null;
+  private stationRoot=new T.Group();
+  private stations=new Map<string,{obj:T.Object3D;site:Station}>();
+  private npcs:Robot[]=[];
+  private others=new Map<string,Robot>();
+  private leader=new Robot();
+  private menuPlayer={...newPlayer(),x:1.88,z:4.1,yaw:.2};
+  private region:RegionId|null=null;
+  private chapter=-1;
+  private quality=1;
+  private currentDpr=1;
+  private fps=60;
+  private samples=0;
+  private ratioTime=0;
+  private focus=new T.Vector3(0,1,0);
+  private desired=new T.Vector3();
+  private point=new T.Vector3();
+  private cameraRay=new T.Ray();
+  private cameraHit=new T.Vector3();
+  private obstacles:T.Box3[]=[];
+  private active=new Set<string>();
+  private empty=new Set<string>();
+  private lastActive:string[]=[];
+  private raceRing=new T.Mesh(new T.TorusGeometry(1.05,.065,7,30),new T.MeshBasicMaterial({color:0xffc578,transparent:true,opacity:.85}));
+  private stationPin=new T.Mesh(new T.OctahedronGeometry(.17),new T.MeshBasicMaterial({color:0xffd39a}));
+  private dust:T.Points;
+
+  constructor(canvas:HTMLCanvasElement,quality:number){
+    if(!canvas.getContext('webgl2',{alpha:false,antialias:false})) throw new Error('LITTLE UNITS needs a browser with WebGL 2.');
+    this.renderer=new T.WebGLRenderer({canvas,antialias:false,powerPreference:'high-performance'});
+    this.renderer.toneMapping=T.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure=1.12;
+    this.renderer.shadowMap.type=T.PCFShadowMap;
+    this.scene.fog=new T.FogExp2(0x48494a,.046);
+    this.scene.background=new T.Color(0x5d5a4e);
+    this.key.position.set(-6,11,6);
+    this.key.shadow.camera.left=-12;this.key.shadow.camera.right=12;
+    this.key.shadow.camera.top=13;this.key.shadow.camera.bottom=-13;
+    this.key.shadow.camera.near=.5;this.key.shadow.camera.far=33;
+    this.key.shadow.normalBias=.065;this.key.shadow.bias=-.00024;this.key.shadow.radius=3;
+    this.fill.position.set(7,5,-10);
+    this.scene.add(this.key,this.fill,this.hemisphere,this.key.target,this.stationRoot,this.leader.root,this.raceRing,this.stationPin);
+    const dustGeometry=new T.BufferGeometry();
+    const coords=new Float32Array(100*3);
+    for(let i=0;i<100;i++) coords.set([Math.sin(i*19.9)*12,(i*2.27)%6,Math.cos(i*14.04)*13],i*3);
+    dustGeometry.setAttribute('position',new T.BufferAttribute(coords,3));
+    this.dust=new T.Points(dustGeometry,new T.PointsMaterial({color:0xf7d99c,size:.036,transparent:true,opacity:.56,depthWrite:false}));
+    this.scene.add(this.dust);
+    this.setQuality(quality);
+    new HDRLoader().load('/assets/studio.hdr',texture=>{
+      const generator=new T.PMREMGenerator(this.renderer);
+      this.env=generator.fromEquirectangular(texture).texture;
+      this.scene.environment=this.env;
+      this.scene.environmentIntensity=.66;
+      generator.dispose();texture.dispose();
+    });
+    this.camera.position.set(3.3,2.5,9.8);
+    window.addEventListener('resize',()=>this.resize());
+  }
+  resize() {
+    const w=window.innerWidth,h=window.innerHeight;
+    this.camera.aspect=w/Math.max(1,h);
+    this.camera.updateProjectionMatrix();
+    this.renderer.setSize(w,h,false);
+    this.composer?.setSize(w,h);
+  }
+  setQuality(quality:number) {
+    this.quality=quality;
+    this.currentDpr=Math.min(devicePixelRatio,fullDpr[quality]);
+    this.renderer.setPixelRatio(this.currentDpr);
+    this.renderer.shadowMap.enabled=quality>0;
+    this.key.castShadow=quality>0;
+    this.key.shadow.map?.dispose();this.key.shadow.map=null;
+    this.key.shadow.mapSize.setScalar(quality>=2?2048:1024);
+    this.composer?.dispose();this.composer=null;
+    this.bloom?.dispose();this.bloom=null;
+    this.output?.dispose();this.output=null;
+    if(quality===3) {
+      this.composer=new EffectComposer(this.renderer);
+      this.composer.addPass(new RenderPass(this.scene,this.camera));
+      this.bloom=new UnrealBloomPass(new T.Vector2(innerWidth,innerHeight),.21,.28,1.25);
+      this.output=new OutputPass();
+      this.composer.addPass(this.bloom);this.composer.addPass(this.output);
+    }
+    this.region=null;
+    this.resize();
+  }
+  load(chapter:number,title:boolean) {
+    const regionId=chapters[chapter].region;
+    if(this.region===regionId&&this.chapter===chapter) return;
+    const region=regions[regionId];
+    if(this.region!==regionId||!this.piece) {
+      if(this.piece) dropScenery(this.piece.stage);
+      this.piece=makeScenery(regionId,this.quality);
+      this.scene.add(this.piece.stage);
+      this.scene.background=new T.Color(region.fog).lerp(new T.Color(region.tint),.12);
+      this.scene.fog=new T.FogExp2(region.fog,regionId==='garden'?.049:.037);
+      this.key.color.setHex(region.tint).lerp(new T.Color(0xfff5e8),.51);
+      this.hemisphere.color.setHex(region.tint).lerp(new T.Color(0xbfcdd2),.6);
+      this.dust.visible=regionId!=='garden';
+      this.region=regionId;
+      this.obstacles=region.solids.map(({p,size})=>new T.Box3().setFromCenterAndSize(new T.Vector3(...p),new T.Vector3(...size)));
+    }
+    this.chapter=chapter;
+    for(const npc of this.npcs) npc.dispose();
+    this.npcs=[];
+    dropScenery(this.stationRoot);
+    this.stationRoot=new T.Group();
+    this.scene.add(this.stationRoot);
+    this.stations.clear();
+    for(const site of stationsFor(chapter)) {
+      let obj:T.Object3D;
+      if(site.verb==='talk'){
+        const npc=new Robot(1.25+this.npcs.length);
+        obj=npc.root;this.npcs.push(npc);
+      } else obj=makeStation(site,region.tint);
+      obj.position.set(...site.p);
+      this.stationRoot.add(obj);
+      this.stations.set(site.id,{obj,site});
+    }
+    if(title) this.camera.position.set(3.05,2.55,10.8);
+  }
+  render(dt:number,time:number,progress:Progress,player:Player,others:Map<string,Player>,radius:number,rotation:number,pitch:number,title:boolean) {
+    this.load(title?0:locationChapter(progress),title);
+    const hero=title?this.menuPlayer:player;
+    if(title) this.menuPlayer.yaw=.20+Math.sin(time*.47)*.16;
+    this.leader.update(hero,dt,false,title);
+    for(const [id,avatar] of this.others) if(!others.has(id)||title){avatar.dispose();this.others.delete(id);}
+    if(!title) for(const [id,p] of others) {
+      let avatar=this.others.get(id);
+      if(!avatar){
+        avatar=new Robot(2.1+this.others.size*.4);this.others.set(id,avatar);
+        avatar.root.position.set(p.x,p.y,p.z);this.scene.add(avatar.root);
+      }
+      avatar.root.visible=p.online;
+      avatar.update(p,dt,true);
+    }
+    if(this.lastActive!==progress.activated||this.active.size!==progress.activated.length) {
+      this.lastActive=progress.activated;
+      this.active=new Set(progress.activated);
+    }
+    this.piece?.animate(time,title?this.empty:this.active);
+    let npcIndex=0;
+    for(const {obj,site} of this.stations.values()){
+      const [x,y,z]=!title?stationPosition(progress,site.id)??site.p:site.p;
+      obj.position.x=T.MathUtils.lerp(obj.position.x,x,1-Math.exp(-dt*5));
+      obj.position.z=T.MathUtils.lerp(obj.position.z,z,1-Math.exp(-dt*5));
+      obj.position.y=y+(site.verb==='collect'?Math.sin(time*2.8+x)*.085+.09:0);
+      obj.visible=(!(site.secret||site.verb==='talk')||!title)&&!(progress.collected.includes(site.id)&&!title)
+        && !(site.verb==='carry'&&!title&&(progress.activated.includes(site.id)||player.cargo||[...others.values()].some(p=>p.cargo)))
+        && !(site.verb==='vehicle'&&!title&&(player.vehicle||[...others.values()].some(p=>p.vehicle)));
+      if(site.verb==='collect') obj.rotation.y=time*.8;
+      if(site.verb==='talk'){
+        const npc=this.npcs[npcIndex++];
+        const dx=player.x-x,dz=player.z-z;
+        const avatar={...newPlayer(),x,y,z,color:site.id==='echo'?2:1,yaw:!title&&Math.hypot(dx,dz)<4?Math.atan2(dx,dz):.18};
+        npc.update(avatar,dt,false);
+      }
+    }
+    const target=stationPosition(progress,goal(progress));
+    this.stationPin.visible=!title&&!progress.ending&&Boolean(target);
+    if(target) {
+      this.stationPin.position.set(target[0],target[1]+1.95+Math.sin(time*3)*.11,target[2]);
+      this.stationPin.rotation.y=time*1.1;
+    }
+    this.raceRing.visible=!title&&Boolean(player.race);
+    if(player.race){
+      const gate=raceRoute(player.race.station)[player.race.gate];
+      this.raceRing.position.set(gate[0],gate[1]+1,gate[2]);
+      this.raceRing.rotation.y=time*.22;
+    }
+    this.dust.rotation.y=time*.011;
+    if(title){
+      const close=this.camera.aspect<1.15;
+      this.desired.set(3.35+Math.sin(time*.27)*.30,2.54,close?9.5:8.06);
+      this.focus.lerp(this.point.set(close?1.72:.26,1.03,3.95),1-Math.exp(-dt*3.7));
+      this.camera.fov=close?58:51;
+    }else{
+      this.desired.set(hero.x+Math.sin(rotation)*radius,hero.y+pitch,hero.z+Math.cos(rotation)*radius);
+      this.desired.x=T.MathUtils.clamp(this.desired.x,-16.5,16.5);
+      this.desired.z=Math.max(this.desired.z,-14.35);
+      this.focus.lerp(this.point.set(hero.x-Math.sin(rotation)*1.4,hero.y+.8,hero.z-Math.cos(rotation)*1.4),1-Math.exp(-dt*8.5));
+      const distance=this.desired.distanceTo(this.focus);
+      this.cameraRay.origin.copy(this.focus);
+      this.cameraRay.direction.subVectors(this.desired,this.focus).normalize();
+      let nearest=distance;
+      for(const bounds of this.obstacles) {
+        if(!bounds.containsPoint(this.focus)&&this.cameraRay.intersectBox(bounds,this.cameraHit)) {
+          nearest=Math.min(nearest,this.cameraHit.distanceTo(this.focus));
+        }
+      }
+      if(nearest<distance) this.cameraRay.at(Math.max(.75,nearest-.31),this.desired);
+      this.camera.fov=T.MathUtils.lerp(this.camera.fov,hero.motion==='sprint'?59:55,Math.min(1,dt*3));
+    }
+    this.camera.position.lerp(this.desired,1-Math.exp(-dt*(title?3.1:7.7)));
+    this.camera.lookAt(this.focus);
+    this.camera.updateProjectionMatrix();
+    if(this.composer) this.composer.render(dt);else this.renderer.render(this.scene,this.camera);
+    if(title)return;
+    this.fps=T.MathUtils.lerp(this.fps,1/Math.max(dt,.008),.035);
+    this.samples++;
+    this.ratioTime+=dt;
+    if(this.ratioTime>3&&this.samples>24) {
+      const ceiling=Math.min(devicePixelRatio,fullDpr[this.quality]);
+      const ratio=this.fps<34?Math.max(.53,this.currentDpr-.11):this.fps>51?Math.min(ceiling,this.currentDpr+.055):this.currentDpr;
+      if(ratio!==this.currentDpr) {
+        this.currentDpr=ratio;this.renderer.setPixelRatio(ratio);this.composer?.setPixelRatio(ratio);
+      }
+      this.ratioTime=0;
+    }
+  }
+}
