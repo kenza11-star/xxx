@@ -42,10 +42,11 @@ function surface(key:string):Surface {
     texture.anisotropy=4;
     return texture;
   };
-  const result:Surface={map:get('diff'),normalMap:get('nor_gl'),roughnessMap:get('rough')};
+  const metal=key==='metal'?get('orm'):undefined;
+  const result:Surface={map:get('diff'),normalMap:get('nor_gl'),roughnessMap:metal??get('rough')};
   result.map.colorSpace=T.SRGBColorSpace;
-  result.aoMap=get('ao');result.aoMap.channel=0;
-  if(key==='metal')result.metalnessMap=get('metal');
+  result.aoMap=metal??get('ao');result.aoMap.channel=0;
+  if(metal)result.metalnessMap=metal;
   surfaces.set(key,result);
   return result;
 }

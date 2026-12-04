@@ -1,15 +1,25 @@
 # LITTLE UNITS
 
-Little Units is a third-person 3D adventure for one to four robots in an oversized house. The eight-chapter campaign starts in the workshop and reaches the bedroom, kitchen, backyard, underground research floor and digital world. It ends with a choice about the house network.
+Little Units is a third-person 3D adventure for one to four robots in an oversized house. V2 begins in the workshop and follows five missions to a hidden signal laboratory. Existing V1 saves continue on the original eight-chapter route. Starting a new game opens V2.
+
+| V2 mission | Objective |
+| --- | --- |
+| Awakening | Reconnect the iron core and escape the workshop. |
+| Blackout | Close the kitchen circuit with a counterweight, TESS, or a teammate. |
+| Missing Unit | Carry a reserve cell through the surveyor patrol and revive FIN-06. |
+| Giant Garden | Cross wet parkour, read the gauge, and open the drain. |
+| Unknown Signal | Decode the call, open the lab gate, and choose what the network transmits. |
+
+The map can track optional races, repair bays, and vehicles. Garage Sprint supports the service kart. Circuit Trial uses timed switch checkpoints, Twin Relay alternates teammates at its gates, and Washer Survey follows five collectibles. Each trial can be replayed. First completions award components and best times are saved by activity and mode.
 
 ## Android APK
 
-The Android build bundles the campaign and all of its assets. Solo play works from the first launch without internet. The app opens in landscape, and its checkpoints are stored separately from browser checkpoints. Android co-op connects directly to the device that creates the room. A room supports up to four players and one connection type at a time. The host runs the shared physics and saves its co-op checkpoint on that phone. Keep the host app open while playing. All players need the same Android game version.
+The Android build bundles the campaign and all of its assets. Solo play works from the first launch without internet. The app opens in landscape, and its checkpoints are stored separately from browser checkpoints. Android co-op connects directly to the device that creates the room. A room supports up to four players and one connection type at a time. The host runs the shared physics and saves its co-op checkpoint on that phone. Keep the host app open while playing. All players need compatible game versions. The **Online** tab can also create or join rooms on a separately hosted Colyseus service.
 
 - **Wi-Fi / hotspot:** Connect to the same local network. One phone chooses **Mabar → Wi-Fi / hotspot → Buat ruang**. It can share the address and PIN shown under **Jeda → Salin kode ruang**. Other players paste the complete code and choose **Gabung**.
 - **Bluetooth:** Pair the phones in Android settings first. In the game, the host chooses **Mabar → Bluetooth → Buat ruang**. Guests open the list of paired devices, choose the host, and join. Android 12+ may ask for Nearby Devices permission.
 
-Version 1.1 adds Indonesian and English, detailed mission directions in the journal, expanded playable rooms, and a selectable 30 FPS (default), 60 FPS, or device-limited unlimited render mode. Pinch on the camera side or slide the + / − control to zoom. Physics and network simulation retain their own clock.
+Android has Indonesian and English, detailed mission directions in the journal, expanded playable rooms, and a selectable 30 FPS (default), 60 FPS, or device-limited unlimited render mode. Pinch on the camera side or slide the + / − control to zoom. Physics and network simulation retain their own clock.
 
 To build an installable APK directly, use Node.js 22+, JDK 17+, the Android SDK Platform 35 and Build Tools 35.0.0. Set `ANDROID_HOME` to your SDK directory.
 
@@ -79,12 +89,12 @@ npx playwright install chromium
 npm run test:e2e
 ```
 
-The browser suite uses system Chromium when available. Set `PLAYWRIGHT_CHROMIUM_EXECUTABLE` to select another executable, or install Playwright’s Chromium. The tests exercise the eight-chapter physics route, both ending decisions, co-op plate and solo weight solutions, cargo, racing, four-client room capacity and persistence, two browser clients and reconnection, keyboard and touch controls, and offline save/load. For development, run `npm run dev` and optionally `npm run dev:server` in another shell.
+The browser suite uses system Chromium when available. Set `PLAYWRIGHT_CHROMIUM_EXECUTABLE` to select another executable, or install Playwright’s Chromium. The tests exercise both campaign routes with Rapier movement, a laboratory gate, navigation around solid scenery, alternate circuit solutions, ordered challenge checkpoints, two-client rescue carrying, four-client room capacity and persistence, two browser clients and reconnection, keyboard and touch controls, and offline save/load. For development, run `npm run dev` and optionally `npm run dev:server` in another shell.
 
 ## Scope and hardware status
 
-- Rendering uses hand-authored scene layouts and modeled props, PBR textures, HDR environment lighting, soft shadow maps, contact shadows, fog, weather and optional bloom. Full-screen ambient occlusion, GPU-compressed textures and baked lightmaps are outside this build.
-- The furnished relay shelter is the available construction recipe. The campaign uses authored district connections, with district travel available after the ending. The racing events compare best times within a solo save or multiplayer expedition.
+- Rendering uses hand-authored scene layouts and modeled props, PBR textures, HDR environment lighting, soft shadow maps, contact shadows, fog, weather and optional bloom. Floor lighting uses a small baked texture and material AO maps. Full-screen AO and GPU-native compressed textures remain outside this build.
+- The furnished relay shelter is the available construction recipe. The campaign uses authored district connections, with district travel available after the ending. Racing and challenge records compare best times within a solo save or multiplayer expedition.
 - The supplied GLB keeps its mesh and facial screen. Additional motion runs on its original pivots and blends with its idle animation. Some interactions, including root climbing and crate placement, use short transitions to authored positions.
 - Mobile input is verified in landscape Chromium emulation. Stable 30 FPS on a physical POCO C71 and hotspot play between physical devices still need hardware verification. The multiplayer service is packaged for self-hosting and the Vercel build is configured.
 
