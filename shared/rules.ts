@@ -244,10 +244,10 @@ export function act(p:Progress,player:Player,all:Iterable<Player>,message:Action
   }
   return site.text??(kind==='collect'? 'Recovered · '+site.label:kind==='repair'?'Battery capacity and impact resistance upgraded.':site.label+' activated.');
 }
-export function disembark(progress:Progress,player:Player,units:Iterable<Player>){
+export function disembark(progress:Progress,player:Player,units:Iterable<Player>,park=true){
   const ride=player.ride;
   if(ride?.seat==='driver'){
-    if(progress.workshop&&player.y<.75)
+    if(park&&progress.workshop&&player.y<.75)
       progress.workshop.parking[ride.id]=[player.x,Math.max(0,player.y),player.z];
     for(const unit of units)if(unit!==player&&unit.ride?.id===ride.id){
       delete unit.ride;unit.vehicle=false;unit.race=null;unit.cargo=false;

@@ -136,3 +136,19 @@ test('V3 objectives gate conveyor, pond, cargo, lab, construction and flight in 
   current('connect');
   assert.equal(loadProgress(p).ending,'connect');
 });
+
+test('vehicle recovery releases passengers and leaves the last safe parking position',async()=>{
+  await initPhysics();
+  const progress=loadProgress({chapter:15});
+  const driver={...newPlayer(),x:9.2,z:6.1}, passenger={...newPlayer(),x:9.3,z:6.1};
+  const units=[driver,passenger];
+  for(const unit of units)act(progress,unit,units,{id:'v3-truck',kind:'vehicle'});
+  const physics=new Physics();
+  physics.setChapter(15);
+  driver.battery=0;
+  assert.match(physics.move(driver,{x:0,z:0,jump:false,sprint:false},progress,units)??'',/Recovered/);
+  assert.equal(passenger.ride,undefined);
+  assert.equal(passenger.vehicle,false);
+  assert.equal(progress.workshop?.parking['v3-truck'],undefined);
+  physics.dispose();
+});

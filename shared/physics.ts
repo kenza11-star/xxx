@@ -7,7 +7,7 @@ import { chapters, regions, spawn, stationsFor } from './campaign.js';
 import type { Point } from './campaign.js';
 import { expansionTerrain, ground, labChapter, labGate, labWalls, regionSolids, shelterOrigin, shelterSolids } from './layout.js';
 import type { Solid } from './layout.js';
-import { batteryCapacity, locationChapter, newPlayer } from './rules.js';
+import { batteryCapacity, disembark, locationChapter, newPlayer } from './rules.js';
 import type { Drive, Player, Progress } from './rules.js';
 
 export const fixedStep=1/30;
@@ -182,6 +182,7 @@ export class Physics {
     record.exposed=wet||nearGuardian?record.exposed+dt:Math.max(0,record.exposed-dt*2);
     if(record.exposed>.22) p.battery=Math.max(0,p.battery-dt*(wet?52:72)/(1+progress.upgrades*.3));
     if(p.battery===0||p.y< -4){
+      if(p.ride)disembark(progress,p,units,false);
       const safe=checkpointPlayer(progress);
       p.x=safe.x;p.y=safe.y;p.z=safe.z;
       p.battery=batteryCapacity(progress);delete p.ride;p.vehicle=false;p.cargo=false;p.race=null;record.vertical=0;record.exposed=0;
