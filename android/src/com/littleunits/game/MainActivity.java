@@ -1,6 +1,11 @@
 package com.littleunits.game;
 
 import android.app.Activity;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
+import android.webkit.JavascriptInterface;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
@@ -20,6 +25,7 @@ import android.window.OnBackInvokedDispatcher;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 
@@ -30,6 +36,10 @@ public final class MainActivity extends Activity {
     private static final int BACKGROUND = Color.rgb(23, 29, 27);
     private WebView game;
     private Nearby nearby;
+    private static final int IMPORT_WORLD = 731;
+    private static final int EXPORT_WORLD = 732;
+    private ValueCallback<Uri[]> filePicker;
+    private byte[] pendingExport;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -62,11 +72,29 @@ public final class MainActivity extends Activity {
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
         settings.setAllowFileAccess(false);
-        settings.setAllowContentAccess(false);
+        settings.setAllowContentAccess(true);
         settings.setCacheMode(WebSettings.LOAD_NO_CACHE);
         settings.setUseWideViewPort(true);
         settings.setSupportZoom(false);
         game.setWebViewClient(new GameClient());
+        game.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams options) {
+                if (filePicker != null) filePicker.onReceiveValue(null);
+                filePicker = callback;
+                Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                intent.setType("application/json");
+                intent.addCategory(Intent.CATEGORY_OPENABLE);
+                try {
+                    startActivityForResult(intent, IMPORT_WORLD);
+                } catch (ActivityNotFoundException ignored) {
+                    filePicker = null;
+                    callback.onReceiveValue(null);
+                }
+                return true;
+            }
+        });
+        game.addJavascriptInterface(new SaveFiles(), "LittleUnitsFiles");
         nearby = new Nearby(this, game);
         game.addJavascriptInterface(nearby, "LittleUnitsNearby");
         frame.addView(game, new FrameLayout.LayoutParams(
@@ -78,6 +106,58 @@ public final class MainActivity extends Activity {
                 OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::gameBack);
         }
         hideSystemBars();
+    }
+
+    private final class SaveFiles {
+        @JavascriptInterface
+        public void exportWorld(String name, String json) {
+            if (name == null || !name.matches("little-units-[a-f0-9]{8}\\.json") || json == null
+                || json.length() > 512000) return;
+            runOnUiThread(() -> {
+                if (game == null || pendingExport != null) return;
+                pendingExport = json.getBytes(StandardCharsets.UTF_8);
+                Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                intent.setType("application/json");
+                intent.addCategory(Intent.CATEGORY_OPENABLE);
+                intent.putExtra(Intent.EXTRA_TITLE, name);
+                try {
+                    startActivityForResult(intent, EXPORT_WORLD);
+                } catch (ActivityNotFoundException ignored) {
+                    pendingExport = null;
+                    reportExport("unavailable");
+                }
+            });
+        }
+    }
+
+    private void reportExport(String result) {
+        if (game != null) game.evaluateJavascript(
+            "window.dispatchEvent(new CustomEvent('little-units-export',{detail:'" + result + "'}));", null);
+    }
+
+    @Override
+    protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        Uri uri = data == null ? null : data.getData();
+        if (request == IMPORT_WORLD && filePicker != null) {
+            ValueCallback<Uri[]> callback = filePicker;
+            filePicker = null;
+            callback.onReceiveValue(result == RESULT_OK && uri != null && "content".equals(uri.getScheme())
+                ? new Uri[] { uri } : null);
+        } else if (request == EXPORT_WORLD) {
+            byte[] bytes = pendingExport;
+            pendingExport = null;
+            if (bytes == null || result != RESULT_OK || uri == null || !"content".equals(uri.getScheme())) return;
+            new Thread(() -> {
+                try (OutputStream out = getContentResolver().openOutputStream(uri)) {
+                    if (out == null) throw new IOException("Unavailable file");
+                    out.write(bytes);
+                    runOnUiThread(() -> reportExport("saved"));
+                } catch (IOException | SecurityException ignored) {
+                    runOnUiThread(() -> reportExport("unavailable"));
+                }
+            }).start();
+        }
     }
 
     private void hideSystemBars() {
@@ -144,6 +224,7 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (filePicker != null) { filePicker.onReceiveValue(null); filePicker = null; }
         if (nearby != null) nearby.dispose();
         if (game != null) {
             ((FrameLayout) game.getParent()).removeView(game);

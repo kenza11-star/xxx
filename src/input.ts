@@ -3,7 +3,7 @@ import type { Prefs } from './storage.js';
 
 export class Input {
   rotation=0;
-  pitch=4.15;
+  pitch=3.25;
   radius=6.5;
   private keys=new Set<string>();
   private movement={x:0,z:0};
@@ -14,6 +14,7 @@ export class Input {
   private touchJump=false;
   private touchSprint=false;
   private jumpQueued=false;
+  private padButtons:number[]=[];
 
   constructor(private prefs:Prefs,private active:()=>boolean,private command:(key:string)=>void) {
     window.addEventListener('keydown',event=>{
@@ -28,14 +29,15 @@ export class Input {
     });
     window.addEventListener('keyup',event=>{this.keys.delete(event.code);});
     window.addEventListener('blur',()=>this.clear());
+    document.addEventListener('visibilitychange',()=>{if(document.hidden)this.clear();});
     const joystick=document.querySelector<HTMLElement>('#joystick')!;
     const stick=document.querySelector<HTMLElement>('#stick')!;
     const move=(event:PointerEvent)=>{
       const {left,top,width,height}=joystick.getBoundingClientRect();
       const x=(event.clientX-left-width/2)/(width*.34),z=(event.clientY-top-height/2)/(height*.34);
-      const len=Math.max(1,Math.hypot(x,z));
-      this.movement={x:x/len,z:z/len};
-      stick.style.transform='translate('+this.movement.x*33+'px,'+this.movement.z*33+'px)';
+      const length=Math.hypot(x,z), amount=Math.max(0,(Math.min(1,length)-this.prefs.deadzone)/(1-this.prefs.deadzone));
+      this.movement=length>0?{x:x*amount/length,z:z*amount/length}:{x:0,z:0};
+      stick.style.transform='translate('+this.movement.x*width*.33+'px,'+this.movement.z*height*.33+'px)';
     };
     joystick.addEventListener('pointerdown',event=>{
       if(!this.active()||this.moveId!==null) return;
@@ -113,15 +115,23 @@ export class Input {
     this.radius=Math.min(10,Math.max(3.1,this.radius+delta));
     document.getElementById('touch-zoom')?.setAttribute('aria-valuenow',this.radius.toFixed(2));
   }
-  orient(){this.rotation=0;this.pitch=4.15;this.zoom(6.5-this.radius);}
+  orient(){this.rotation=0;this.pitch=3.25;this.zoom(6.5-this.radius);}
   read():Drive {
     const k=(a:string,b:string)=>Number(this.keys.has(a)||this.keys.has(b));
-    const localX=k('KeyD','ArrowRight')-k('KeyA','ArrowLeft')+this.movement.x;
-    const localZ=k('KeyS','ArrowDown')-k('KeyW','ArrowUp')+this.movement.z;
+    const pad=navigator.getGamepads?.().find(unit=>unit?.connected);
+    const axis=(n:number)=>Math.abs(pad?.axes[n]??0)>.16?pad!.axes[n]:0;
+    const commands:Record<number,string>={2:this.prefs.interact,3:'KeyI',9:'Escape'};
+    const held=Object.keys(commands).map(Number).filter(index=>pad?.buttons[index]?.pressed);
+    for(const index of held)if(!this.padButtons.includes(index))this.command(commands[index]);
+    this.padButtons=held;
+    this.rotation-=axis(2)*.062*this.prefs.sensitivity;
+    this.pitch=Math.min(7,Math.max(1.35,this.pitch+axis(3)*.082*this.prefs.sensitivity));
+    const localX=k('KeyD','ArrowRight')-k('KeyA','ArrowLeft')+this.movement.x+axis(0);
+    const localZ=k('KeyS','ArrowDown')-k('KeyW','ArrowUp')+this.movement.z+axis(1);
     const sin=Math.sin(this.rotation),cos=Math.cos(this.rotation);
-    const jump=this.keys.has(this.prefs.jump)||this.touchJump||this.jumpQueued;
+    const jump=this.keys.has(this.prefs.jump)||this.touchJump||this.jumpQueued||pad?.buttons[0]?.pressed;
     this.jumpQueued=false;
-    return {x:localX*cos+localZ*sin,z:localZ*cos-localX*sin,jump,
-      sprint:this.keys.has('ShiftLeft')||this.keys.has('ShiftRight')||this.touchSprint};
+    return {x:localX*cos+localZ*sin,z:localZ*cos-localX*sin,jump:!!jump,
+      sprint:this.keys.has('ShiftLeft')||this.keys.has('ShiftRight')||this.touchSprint||!!pad?.buttons[10]?.pressed};
   }
 }

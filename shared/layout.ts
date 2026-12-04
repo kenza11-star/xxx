@@ -48,9 +48,17 @@ const siteSolids:Record<RegionId,Solid[]>={
   underground:[-8,-4.6,-1.2,2.2].map(x=>block(x,1.55,-8.55,1.69,3.1,1.69)),
   digital:regions.digital.solids,
 };
+export const districtFixtures:Record<RegionId,Solid[]> = {
+  workshop:[block(-14.7,1.5,-12.85,4.7,3,1.1),block(13.6,.72,10.8,3.1,1.44,1.75)],
+  bedroom:[block(14.9,1.85,-11.9,4.1,3.7,1.45)],
+  kitchen:[block(-16,1.39,-2.25,1.5,2.78,3.5)],
+  garden:[block(9.35,.35,-11.8,3.4,.7,1.05,.12)],
+  underground:[block(-11.2,1.45,-12.3,3.5,2.9,1.15)],
+  digital:[block(-11.4,.95,-7.2,2.5,1.9,1.25)],
+};
 export function regionSolids(id:RegionId,built=false):Solid[] {
   const doorway=block(0,1.8,-12.13,4.25,3.7,.76);
-  return [...boundaries,doorway,...siteSolids[id],...furniture[id].map(item=>item.shape),
+  return [...boundaries,doorway,...siteSolids[id],...districtFixtures[id],...furniture[id].map(item=>item.shape),
     ...(id==='underground'&&built?shelterSolids:[])];
 }
 

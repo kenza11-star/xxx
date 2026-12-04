@@ -15,20 +15,22 @@
   <div id="shade"></div>
   <main id="title">
     <header class="home-top">
-      <span class="mode" id="mode"><i></i> SOLO AVAILABLE OFFLINE</span>
-      <button class="controls-link" data-panel="help">Controls</button>
+      <span class="brand-eye" aria-hidden="true"></span>
+      <span id="mode" class="mode"><i></i> SOLO AVAILABLE OFFLINE</span>
     </header>
     <section class="main-menu" aria-label="Main menu">
-      <div class="brand-eye" aria-hidden="true"></div>
       <h1>LITTLE<br>UNITS</h1>
       <div class="menu-items">
-        <button class="primary menu-button" id="play" data-action="play" disabled><span class="button-symbol play-symbol" aria-hidden="true"></span>Play</button>
-        <button class="menu-button continue-button" id="continue" data-action="continue" disabled>Continue</button>
-        <button data-panel="story" class="menu-button">Chapters and saves</button>
+        <button class="primary menu-button" id="play" data-action="play" disabled><span class="play-symbol" aria-hidden="true"></span>Play</button>
+        <button class="menu-button" id="continue" data-action="continue" disabled>Continue</button>
+        <button class="menu-button" data-panel="worlds">Worlds</button>
+        <button class="menu-button" data-panel="multiplayer">Multiplayer</button>
         <div class="menu-secondary">
-          <button class="menu-button" data-panel="multiplayer">Multiplayer</button>
+          <button class="menu-button" data-panel="customize">Customize</button>
           <button class="menu-button" data-panel="settings">Settings</button>
+          <button class="menu-button" data-panel="credits">Credits</button>
         </div>
+        <button data-panel="story" class="menu-button menu-link">Chapters and saves</button>
       </div>
       <p id="boot" role="status">Waking up the workshop…</p>
     </section>
@@ -43,7 +45,7 @@
         <p id="objective"></p><small id="hazard-status" role="status" hidden></small>
       </div>
       <div class="hud-tools">
-        <div class="squad" id="squad" hidden></div>
+        <button class="squad" id="squad" data-panel="lobby" aria-label="Room lobby" hidden></button>
         <button data-panel="map" aria-label="World map" title="World map (M)">⌖</button>
         <button data-panel="journal" aria-label="Mission journal" title="Mission journal (J)">☷</button>
         <button data-panel="pause" aria-label="Pause"><span class="pause-symbol" aria-hidden="true"></span></button>
@@ -51,9 +53,11 @@
     </div>
     <div class="region-card" id="region-card" hidden><div class="eyebrow" id="region-tag"></div><strong id="region-name"></strong><span id="region-sub"></span></div>
     <div class="toast" id="toast" role="status" hidden></div>
+    <button id="minimap" data-panel="map" aria-label="Open minimap" hidden><svg id="mini-plan" aria-hidden="true"></svg></button>
     <div id="race-hud" hidden></div>
     <div class="battery"><span class="battery-icon"></span><meter id="battery" min="0" max="100" value="100" aria-label="Battery"></meter><span id="battery-value">100%</span></div>
     <div class="prompt" id="prompt" hidden><kbd id="action-key">E</kbd><div><strong id="action-label"></strong><small id="action-name"></small></div></div>
+    <div id="hotbar" aria-label="Equipment hotbar"></div>
     <div class="quick"><button data-panel="inventory" title="Inventory (I)" aria-label="Inventory">▤</button><button data-panel="emotes" title="Preset signals (R)" aria-label="Preset signals">◌</button></div>
     <div class="touch">
       <div id="look" aria-hidden="true"></div>
@@ -61,6 +65,7 @@
       <div id="joystick" role="group" aria-label="Movement joystick"><div id="stick"></div></div>
       <div class="touch-tools">
         <button id="touch-sprint" aria-label="Sprint">RUN</button>
+        <button id="touch-equipment" data-action="equipment" aria-label="Use equipped item">∪</button>
         <button id="touch-action" data-action="interact" aria-label="Interact">ACT</button>
         <button id="touch-jump" aria-label="Jump">↑</button>
       </div>
@@ -82,7 +87,7 @@
     <p>Start an expedition for up to four units, or enter a room code from a friend.</p>
     <label>Server address <input id="server-address" type="url" placeholder="http://192.168.1.2:2567" autocomplete="off" spellcheck="false"></label>
     <div class="panel-row"><button class="primary" data-action="host">Create room</button><button data-action="resume-room" id="resume-room" hidden>Resume room</button><button data-action="reconnect" id="reconnect" hidden>Reconnect</button></div>
-    <form id="join-form" class="panel-row"><label class="grow">Room code <input id="room-code" autocomplete="off" maxlength="24" placeholder="Enter code" required spellcheck="false"></label><button type="submit">Join room</button></form>
+    <form id="join-form" novalidate class="panel-row"><label class="grow">Room code <input id="room-code" autocomplete="off" maxlength="24" placeholder="Enter code" required spellcheck="false"></label><button type="submit">Join room</button></form>
     <p class="form-status" id="connection-status" role="status"></p>
     <details><summary>Play over a local hotspot</summary><p>Run the Little Units server on a computer. Connect everyone to its network and open the host’s local address in each browser. Use that same address in this panel.</p></details>
   </template>

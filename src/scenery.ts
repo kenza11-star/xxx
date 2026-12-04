@@ -2,7 +2,7 @@ import { guardian as storyGuardian, guardianGoals, isStory } from '../shared/sto
 import { climate, isV3, pond } from '../shared/expansion.js';
 import { grid, modules, onGrid } from '../shared/workshop.js';
 import type { Placement } from '../shared/workshop.js';
-import { boundaries, expansionTerrain, furniture, labChapter, labGate, labWalls, shelterOrigin, shelterParts } from '../shared/layout.js';
+import { boundaries, districtFixtures, expansionTerrain, furniture, labChapter, labGate, labWalls, shelterOrigin, shelterParts } from '../shared/layout.js';
 import * as T from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { regions } from '../shared/campaign.js';
@@ -37,11 +37,13 @@ permanent.add(pan);
 const textureLoader=new T.TextureLoader();
 type Surface={map:T.Texture;normalMap:T.Texture;roughnessMap:T.Texture;aoMap?:T.Texture;metalnessMap?:T.Texture};
 const surfaces=new Map<string,Surface>();
-function surface(key:string):Surface {
-  const existing=surfaces.get(key);
+function surface(key:string,hd=false):Surface {
+  const cache=key+':'+hd;
+  const existing=surfaces.get(cache);
   if(existing) return existing;
   const get=(part:string)=>{
-    const texture=textureLoader.load('/assets/'+key+'-'+part+'.webp');
+    const high=hd&&(part==='diff'||key==='concrete'&&part==='nor_gl');
+    const texture=textureLoader.load('/assets/'+key+'-'+part+(high?'-hd':'')+'.webp');
     texture.wrapS=texture.wrapT=T.RepeatWrapping;
     texture.repeat.set(7,8);
     texture.anisotropy=4;
@@ -52,7 +54,7 @@ function surface(key:string):Surface {
   result.map.colorSpace=T.SRGBColorSpace;
   result.aoMap=metal??get('ao');result.aoMap.channel=0;
   if(metal)result.metalnessMap=metal;
-  surfaces.set(key,result);
+  surfaces.set(cache,result);
   return result;
 }
 export function mesh(parent:T.Object3D,geo:T.BufferGeometry,material:T.Material,x:number,y:number,z:number,sx=1,sy=1,sz=1) {
@@ -190,7 +192,7 @@ function bakeFloorLight(id:RegionId) {
   baked.colorSpace=T.SRGBColorSpace;
   return baked;
 }
-export interface SetPiece {stage:T.Group; animate:(time:number,active:ReadonlySet<string>)=>void}
+export interface SetPiece {stage:T.Group; animate:(time:number,active:ReadonlySet<string>,vegetation:boolean,particles:boolean)=>void}
 function packSceneProps(stage:T.Group,quality:number) {
   const batches=new Map<string,T.Mesh<T.BufferGeometry,T.Material>[]>();
   for(const node of stage.children){
@@ -216,14 +218,14 @@ function packSceneProps(stage:T.Group,quality:number) {
     stage.add(instances);
   }
 }
-export function makeScenery(id:RegionId,quality:number,chapter:number):SetPiece {
+export function makeScenery(id:RegionId,quality:number,chapter:number,hd=quality>=2):SetPiece {
   const region=regions[id];
   const stage=new T.Group();
-  const animators:((time:number,active:ReadonlySet<string>)=>void)[]=[];
+  const animators:((time:number,active:ReadonlySet<string>,vegetation:boolean,particles:boolean)=>void)[]=[];
   const textureKey={workshop:'concrete',bedroom:'wood',kitchen:'metal',garden:'soil',underground:'concrete',digital:'metal'}[id];
   const ground=new T.MeshStandardMaterial({
     color:region.ground,roughness:.94,lightMap:bakeFloorLight(id),lightMapIntensity:.42,aoMapIntensity:quality===0?.6:.86,metalness:id==='digital'?.47:.06,
-    ...surface(textureKey),...(quality===0?{envMapIntensity:.26,lightMap:null}:{}),normalScale:new T.Vector2(.72,.72),
+    ...surface(textureKey,hd),...(quality===0?{envMapIntensity:.18,lightMap:null,normalMap:null,roughnessMap:null,metalnessMap:null}:{}),normalScale:new T.Vector2(.72,.72),
   });
   const floor=mesh(stage,new T.PlaneGeometry(48,54),ground,0,-.026,-2);
   floor.rotation.x=-Math.PI/2;floor.castShadow=false;
@@ -275,6 +277,56 @@ export function makeScenery(id:RegionId,quality:number,chapter:number):SetPiece 
     contact(stage,x,0,z,w+1.3,d+1.2);
   }
 
+  for(const [i,{p,size,yaw}] of districtFixtures[id].entries()){
+    const [w,h,d]=size;
+    const fixture=group(stage,...p,yaw??0);
+    if(id==='garden'){
+      const bark=mat(0x756047,.04,.93);
+      b(fixture,bark,0,0,0,w,h,d,true);
+      for(let ringNo=0;ringNo<7;ringNo++){
+        const logRing=mesh(fixture,ring,cream,w/2+.002,0,0,.21+ringNo*.099,.18+ringNo*.086,.65);
+        logRing.rotation.y=Math.PI/2;
+      }
+      for(let n=0;n<5;n++)b(fixture,n%2?green:bark,(n-2)*.58,h/2+.015,Math.sin(n*2)*.13,.31,.051,.62,true);
+    }else if(id==='digital'){
+      b(fixture,iron,0,0,0,w,h,d,true);
+      const screen=new T.MeshStandardMaterial({color:0x457168,emissive:0x386359,emissiveIntensity:.72,roughness:.38,metalness:.28});
+      b(fixture,screen,0,.21,d/2,.86,.7,.049,true);
+      for(const x of [-.94,.94])bars(fixture,zinc,4,x-.23,-.45,d/2,.15,.049,.54,.06);
+      for(let n=0;n<4;n++){
+        const line=mesh(fixture,ring,teal,0,.21,d/2+.078,.16+n*.121,.16+n*.121,.45);
+        animators.push(time=>{line.rotation.z=time*(n%2?-.18:.15);});
+      }
+    }else{
+      const metal=id!=='bedroom';
+      const shelf=metal?iron:cream;
+      b(fixture,ink,0,0,-d*.4,w,h,d*.19,true);
+      for(const x of [-w*.46,w*.46])b(fixture,shelf,x,0,0,.14,h,d,true);
+      for(let tier=0;tier<3;tier++){
+        const y=h*(tier/3-.45);
+        b(fixture,shelf,0,y,0,w,.11,d,true);
+        const bins=id==='workshop'&&i===1?2:4;
+        for(let j=0;j<bins;j++){
+          const x=((j+.5)/bins-.5)*w*.84,q=w*.66/bins,boxHeight=h*(.15+(j%3)*.035);
+          b(fixture,[rust,blue,cream,zinc][(j+tier)%4],x,y+boxHeight/2+.062,.09,q,boxHeight,d*.67,true);
+          b(fixture,ink,x,y+boxHeight*.63+.061,d*.38,q*.55,.042,.045,true);
+          if(quality>=1&&tier===1)c(fixture,metal?copper:cream,x,y+boxHeight+.13,d*.1,q*.35,.19);
+        }
+      }
+      if(quality>0)label(fixture,({workshop:'CALIBRATION',bedroom:'DRAWER 02',kitchen:'PANTRY',underground:'ARCHIVE'} as Record<string,string>)[id],i?'SERVICE STOCK':'LOWER BAY',0,h*.35,d*.52,w*.64,.31);
+    }
+    contact(stage,p[0],0,p[2],w+.65,d+.65);
+  }
+  if(quality>=1){
+    const wear=new T.MeshBasicMaterial({color:id==='garden'?0xc5b49c:0xe3c9a0,transparent:true,opacity:.105,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1});
+    const scars=new T.InstancedMesh(box,wear,quality>=2?42:20),m=new T.Matrix4();
+    for(let i=0;i<scars.count;i++){
+      m.makeRotationY(Math.sin(i*5.23)*Math.PI);
+      m.scale(new T.Vector3(.35+Math.sin(i*.41)**2*.66,.005,.012+(i%3)*.012));
+      m.setPosition(Math.sin(i*17.33)*16,.009,Math.cos(i*11.7)*13.5);scars.setMatrixAt(i,m);
+    }
+    stage.add(scars);
+  }
   if(isV3(chapter)||isStory(chapter))animators.push((time)=>{
     const sky=climate(chapter,time,id);
     ground.roughness=id==='garden'&&sky.weather==='rain'?.64:.94;
@@ -527,9 +579,9 @@ export function makeScenery(id:RegionId,quality:number,chapter:number):SetPiece 
     const rain=new T.LineSegments(rainGeo,new T.LineBasicMaterial({color:0xc8dbcc,transparent:true,opacity:.32}));
     rain.frustumCulled=false;stage.add(rain);
     let lastWind=-1;
-    animators.push(time=>{
-      if(time<lastWind||time-lastWind>(quality===0?.085:.035)){renderLeaves(time);lastWind=time;}
-      rain.visible=!(isV3(chapter)||isStory(chapter))||climate(chapter,time,id).weather==='rain';
+    animators.push((time,_active,vegetation,particles)=>{
+      if(vegetation&&(time<lastWind||time-lastWind>(quality===0?.085:.035))){renderLeaves(time);lastWind=time;}
+      rain.visible=particles&&(!(isV3(chapter)||isStory(chapter))||climate(chapter,time,id).weather==='rain');
       if(!rain.visible)return;
       for(let i=0;i<count;i++){
         const y=((i*4.63-time*9)%8+8)%8,x=Math.sin(i*45.9)*12,z=Math.sin(i*91.5)*14;
@@ -666,7 +718,7 @@ export function makeScenery(id:RegionId,quality:number,chapter:number):SetPiece 
     }
   }
   packSceneProps(stage,quality);
-  return {stage,animate:(time,active)=>{for(const update of animators) update(time,active);}};
+  return {stage,animate:(time,active,vegetation,particles)=>{for(const update of animators)update(time,active,vegetation,particles);}};
 }
 export function makeStation(site:Station,accent:number) {
   const g=new T.Group();

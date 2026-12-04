@@ -19,7 +19,7 @@ export function surveyorPosition(time:number):Point {
   return [Math.sin(time*.95)*4.3,.53,-3.4+Math.cos(time*.95)*2.1];
 }
 export const initPhysics=()=>RAPIER.init();
-type Body={ body:RAPIER.RigidBody; collider:RAPIER.Collider; vertical:number; jumpHeld:boolean; exposed:number; momentum:Momentum; vehicleId:string };
+type Body={ body:RAPIER.RigidBody; collider:RAPIER.Collider; vertical:number; jumpHeld:boolean; jumpBuffer:number; coyote:number; walkX:number; walkZ:number; exposed:number; momentum:Momentum; vehicleId:string };
 export class Physics {
   readonly world=new RAPIER.World({x:0,y:-18,z:0});
   private readonly controller=this.world.createCharacterController(.025);
@@ -55,7 +55,7 @@ export class Physics {
     }
     for(const [player,body] of this.bodies) {
       this.sync(player,body);
-      body.vertical=0;if(body.vehicleId)body.vehicleId='reset';
+      body.vertical=0;body.walkX=0;body.walkZ=0;body.jumpBuffer=0;body.coyote=0;if(body.vehicleId)body.vehicleId='reset';
       body.exposed=0;
     }
     this.world.step();
@@ -96,7 +96,7 @@ export class Physics {
   private add(player:Player):Body {
     const body=this.world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(player.x,player.y+centerHeight,player.z));
     const collider=this.world.createCollider(RAPIER.ColliderDesc.capsule(.31,.43).setCollisionGroups(bodyGroup),body);
-    const record={body,collider,vertical:0,jumpHeld:false,exposed:0,momentum:{vx:0,vz:0,heading:player.yaw,vertical:0},vehicleId:''};
+    const record={body,collider,vertical:0,jumpHeld:false,jumpBuffer:0,coyote:0,walkX:0,walkZ:0,exposed:0,momentum:{vx:0,vz:0,heading:player.yaw,vertical:0},vehicleId:''};
     this.bodies.set(player,record);
     return record;
   }
@@ -152,13 +152,21 @@ export class Physics {
     if(region===regions.kitchen && p.z < -4 && p.z > -7 && Math.abs(p.x)<2) {
       x+=Math.sin(this.time*2.3)*1.65;
     }
-    if(p.grounded && record.vertical<0) record.vertical=-1.2;
-    if(input.jump&&!record.jumpHeld&&p.grounded&&!p.vehicle) {
+    if(p.grounded&&record.vertical<0)record.vertical=-1.2;
+    record.coyote=p.grounded?.095:Math.max(0,record.coyote-dt);
+    record.jumpBuffer=input.jump&&!record.jumpHeld?.12:Math.max(0,record.jumpBuffer-dt);
+    if(record.jumpBuffer>0&&record.coyote>0&&!p.vehicle){
       record.vertical=low?7.9:5.95;
+      record.jumpBuffer=0;record.coyote=0;
       p.grounded=false;
     }
     record.jumpHeld=input.jump;
-    record.vertical-= (low?8.8:18)*dt;
+    record.vertical-=(low?8.8:18)*dt;
+    if(!p.vehicle){
+      const blend=1-Math.exp(-dt*(magnitude>.06?28:36));
+      record.walkX+=(x-record.walkX)*blend;record.walkZ+=(z-record.walkZ)*blend;
+      x=record.walkX;z=record.walkZ;
+    }
     if(p.ride){
       const rain=isV3(chapter)&&climate(chapter,this.time,chapters[chapter].region).weather==='rain';
       const ride=pilot(p.ride.kind,record.momentum,p,input,dt,progress.workshop?.gear.includes('suspension'),rain);
@@ -187,7 +195,9 @@ export class Physics {
     const inSweep=machine?.active&&Math.hypot(p.x-machine.p[0],p.z-machine.p[2])<1.28&&Math.abs(p.y-machine.p[1])<.95;
     const nearGuardian=inSweep||(chapter===4||chapter===16&&!progress.activated.includes('signal-panel')||(chapter===10||chapter===23)&&!progress.activated.includes('rescue-dock'))&&Math.hypot(p.x-gx,p.z-gz)<1.35&&p.y<1.15;
     record.exposed=wet||nearGuardian?record.exposed+dt:Math.max(0,record.exposed-dt*2);
-    if(record.exposed>.22) p.battery=Math.max(0,p.battery-dt*(wet?52:72)/(1+progress.upgrades*.3));
+    const difficulty=progress.field?.difficulty;
+    const drain=progress.field?.mode==='creative'?0:difficulty==='relaxed'?.55:difficulty==='hard'?1.45:1;
+    if(record.exposed>.22)p.battery=Math.max(0,p.battery-dt*drain*(wet?52:72)/(1+progress.upgrades*.3));
     if(p.battery===0||p.y< -4){
       if(p.ride)disembark(progress,p,units,false);
       const safe=checkpointPlayer(progress);

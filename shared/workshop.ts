@@ -1,3 +1,5 @@
+import { craftGrid, isItem, itemNames, quantity, readStock, setQuantity, spendItem } from './crafting.js';
+import type { Item, StackedItem } from './crafting.js';
 import { vehicleDocks } from './expansion.js';
 import type { Point, Station } from './campaign.js';
 import type { Action, Player, Progress } from './rules.js';
@@ -23,7 +25,7 @@ export const modules={
   seat:{name:'Rest seat',detail:'Provides a resting place and a battery top-up.',cost:{alloy:0,fiber:1,circuit:0},size:[1.14,.55,.78]},
 } as const;
 export type Module=keyof typeof modules;
-export interface Placement {kind:Module;col:number;row:number;turn:number}
+export interface Placement {kind:Module;col:number;row:number;turn:number;paid?:'panel'|'creative'}
 export interface WorkshopSave {
   bag:Materials;
   gear:Gear[];
@@ -35,6 +37,8 @@ export interface WorkshopSave {
   paint:number;
   goals:number;
   football?:Football;
+  stock?:Partial<Record<StackedItem,number>>;
+  vault?:Partial<Record<Item,number>>;
   parking:Partial<Record<string,Point>>;
 }
 export const grid={x:-16,z:-11.4,step:1.66};
@@ -53,7 +57,7 @@ export function readWorkshop(value:unknown):WorkshopSave{
   if(Array.isArray(input.pieces))for(const p of input.pieces.slice(0,16)){
     if(!p||!Object.hasOwn(modules,p.kind)||!Number.isInteger(p.col)||!Number.isInteger(p.row)||
        p.col<0||p.row<0||p.col>=width||p.row>=width||pieces.some(piece=>piece.col===p.col&&piece.row===p.row))continue;
-    pieces.push({kind:p.kind,col:p.col,row:p.row,turn:count(p.turn,3)});
+    pieces.push({kind:p.kind,col:p.col,row:p.row,turn:count(p.turn,3),...(p.paid==='panel'||p.paid==='creative'?{paid:p.paid}:{})});
   }
   const parking:WorkshopSave['parking']={};
   if(input.parking&&typeof input.parking==='object')for(const [id,position] of Object.entries(input.parking)){
@@ -61,7 +65,13 @@ export function readWorkshop(value:unknown):WorkshopSave{
     if(Math.abs(position[0])>17.9||position[1]<0||position[1]>.8||position[2]<-14.5||position[2]>14.5)continue;
     parking[id]=[position[0],position[1],position[2]];
   }
-  return {bag,gear,pieces,parking,stored:count(input.stored,50),expanded,access:input.access==='host'?'host':'team',finish:count(input.finish,2),paint:count(input.paint,3),goals:count(input.goals,99)};
+  const stock=readStock(input.stock);
+  const vault:WorkshopSave['vault']={};
+  if(input.vault&&typeof input.vault==='object')for(const item of Object.keys(itemNames) as Item[]){
+    const amount=count(input.vault[item],64);
+    if(amount)vault[item]=amount;
+  }
+  return {bag,gear,pieces,parking,...(stock?{stock}:{}),...(Object.keys(vault).length?{vault}:{}),stored:count(input.stored,50),expanded,access:input.access==='host'?'host':'team',finish:count(input.finish,2),paint:count(input.paint,3),goals:count(input.goals,99)};
 }
 export const onGrid=(piece:Placement):Point=>[grid.x+piece.col*grid.step,0,grid.z+piece.row*grid.step];
 export const pieceId=(piece:Placement)=>'base-'+piece.col+'-'+piece.row;
@@ -79,6 +89,14 @@ export function atBench(progress:Progress,actor:Player,chapter:number):boolean{
   const positions:Point[]=constructionChapter(chapter)?[[-12,0,-4.7],...(progress.workshop?.pieces.filter(p=>p.kind==='bench').map(onGrid)??[])]:chapter===19?[[10.4,0,4.2]]:chapter===20||chapter===29?[[10.4,0,4.2]]:[];
   return positions.some(([x,y,z])=>Math.hypot(actor.x-x,(actor.y-y)*1.6,actor.z-z)<2.75);
 }
+export function nearbyStorage(progress:Progress,actor:Player,chapter:number,id?:string){
+  if(!constructionChapter(chapter)||actor.y>.75)return;
+  return progress.workshop?.pieces.find(piece=>{
+    if(piece.kind!=='storage'||id&&pieceId(piece)!==id)return false;
+    const [x,,z]=onGrid(piece);
+    return Math.hypot(actor.x-x,actor.z-z)<2.1;
+  });
+}
 function pay(save:WorkshopSave,cost:Materials){
   if(resources.some(res=>save.bag[res]<cost[res]))return false;
   for(const res of resources)save.bag[res]-=cost[res];
@@ -86,7 +104,7 @@ function pay(save:WorkshopSave,cost:Materials){
 }
 export function workshopAction(progress:Progress,actor:Player,members:readonly Player[],action:Action,chapter:number):string|undefined{
   const {kind,id,choice}=action;
-  if(!['craft','process','place','remove','expand','access','store','withdraw','kit','finish','paint'].includes(kind))return;
+  if(!['craft','process','place','remove','expand','access','store','withdraw','kit','finish','paint','craft-grid','use-item','stash','unstash'].includes(kind))return;
   const save=progress.workshop;
   if(!save||actor.vehicle)return 'Stop the vehicle to use equipment.';
   const lead=members.find(member=>member.online)===actor;
@@ -111,6 +129,16 @@ export function workshopAction(progress:Progress,actor:Player,members:readonly P
     if(members.length===1)save.finish=finish;
     return 'Robot finish updated.';
   }
+  if(kind==='use-item'){
+    if(id!=='e'&&id!=='r')return 'Choose an equipped consumable.';
+    const maximum=100+10*progress.upgrades+(save.gear.includes('energy')?25:0);
+    if(actor.battery>=maximum)return 'Battery is already full.';
+    if(save.access==='host'&&!lead)return 'Only the host can spend shared materials.';
+    if(!spendItem(save,id))return 'That item is unavailable.';
+    actor.battery=Math.min(maximum,actor.battery+(id==='r'?60:35));
+    actor.action='repair';actor.actionTime=1.1;
+    return id==='r'?'Repair module restored charge.':'Energy cell restored charge.';
+  }
   if(kind==='kit'){
     if(!save.gear.includes('toolkit')||!save.bag.fiber)return 'The repair kit needs one fiber.';
     if(actor.battery>=100+10*progress.upgrades+(save.gear.includes('energy')?25:0))return 'Battery is already full.';
@@ -120,6 +148,23 @@ export function workshopAction(progress:Progress,actor:Player,members:readonly P
     return 'Repair kit restored 45 charge.';
   }
   if(save.access==='host'&&!lead)return 'Only the host can spend shared materials.';
+  const creative=progress.field?.mode==='creative';
+  if(kind==='craft-grid'){
+    const size=id==='one-2'||id==='max-2'?2:id==='one-3'||id==='max-3'?3:0;
+    if(!size||typeof choice!=='string')return 'Choose a valid crafting grid.';
+    return craftGrid(save,size,choice,id.startsWith('max'),atBench(progress,actor,chapter),progress.chapter,creative);
+  }
+  if(kind==='stash'||kind==='unstash'){
+    if(!nearbyStorage(progress,actor,chapter,id))return 'Move next to the storage crate.';
+    const [item,amount]=String(choice??'').split(',');
+    if(!isItem(item)||!/^([1-9]|[1-5]\d|6[0-4])$/.test(amount??''))return 'Choose an item and quantity.';
+    const total=Number(amount),cap=['a','f','c'].includes(item)?99:64;
+    const stored=save.vault?.[item]??0,carried=quantity(save,item),deposit=kind==='stash';
+    if(deposit&&(carried<total||stored+total>64)||!deposit&&(stored<total||carried+total>cap))return 'Not enough space or items for the transfer.';
+    (save.vault??={})[item]=stored+(deposit?total:-total);
+    setQuantity(save,item,carried+(deposit?-total:total));
+    return (deposit?'Stored · ':'Withdrew · ')+total+' × '+itemNames[item];
+  }
   if(kind==='store'||kind==='withdraw'){
     const nearby=constructionChapter(chapter)&&save.pieces.some(piece=>{
       if(piece.kind!=='storage'||pieceId(piece)!==id)return false;
@@ -140,6 +185,7 @@ export function workshopAction(progress:Progress,actor:Player,members:readonly P
     return 'Processed two alloy and one circuit.';
   }
   if(kind==='craft'){
+    if(progress.chapter>=20||progress.field)return 'Build this recipe in the crafting grid.';
     if(!Object.hasOwn(recipes,id))return 'Unknown recipe.';
     const key=id as Gear,item=recipes[key];
     if(progress.chapter<item.chapter)return 'That recipe is not unlocked yet.';
@@ -151,7 +197,7 @@ export function workshopAction(progress:Progress,actor:Player,members:readonly P
   if(!constructionChapter(chapter))return 'Construction is available on the kitchen rail grid.';
   if(kind==='expand'){
     if(save.expanded)return 'Grid is already expanded.';
-    if(!pay(save,{alloy:2,fiber:1,circuit:0}))return 'Expansion needs 2 alloy and 1 fiber.';
+    if(!creative&&!pay(save,{alloy:2,fiber:1,circuit:0}))return 'Expansion needs 2 alloy and 1 fiber.';
     save.expanded=true;
     return 'Expanded the base to four by four tiles.';
   }
@@ -162,16 +208,21 @@ export function workshopAction(progress:Progress,actor:Player,members:readonly P
   if(kind==='remove'){
     if(existing<0)return 'There is no module on that tile.';
     if(members.some(player=>player.ride?.id===pieceId(save.pieces[existing])))return 'That garage is in use.';
+    const oldPiece=save.pieces[existing];
+    if(oldPiece.kind==='storage'&&!save.pieces.some((piece,index)=>index!==existing&&piece.kind==='storage')&&
+      (save.stored||Object.values(save.vault??{}).some(amount=>amount>0)))return 'Empty the storage before reclaiming this crate.';
     const [removed]=save.pieces.splice(existing,1);
     delete save.parking[pieceId(removed)];
-    for(const resource of resources)save.bag[resource]=Math.min(99,save.bag[resource]+modules[removed.kind].cost[resource]);
+    if(!removed.paid)for(const resource of resources)save.bag[resource]=Math.min(99,save.bag[resource]+modules[removed.kind].cost[resource]);
     return 'Module reclaimed.';
   }
   if(existing>=0)return 'This tile is occupied.';
   if(!Object.hasOwn(modules,id))return 'Unknown module.';
   const piece:Placement={col,row,turn,kind:id as Module},[x,,z]=onGrid(piece);
   if(members.some(player=>player.online&&Math.hypot(player.x-x,player.z-z)<1.32))return 'Clear the tile before building.';
-  if(!pay(save,modules[piece.kind].cost))return 'Not enough materials.';
+  if(creative)piece.paid='creative';
+  else if(spendItem(save,'p'))piece.paid='panel';
+  else if(!pay(save,modules[piece.kind].cost))return 'Not enough materials.';
   save.pieces.push(piece);
   return 'Built · '+modules[piece.kind].name;
 }

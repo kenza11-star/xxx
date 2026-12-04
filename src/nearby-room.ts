@@ -8,6 +8,7 @@ interface Bridge {
   host(ticket:number,mode:Mode):void;
   join(ticket:number,mode:Mode,address:string):void;
   paired():void;
+  bluetoothSupported?():boolean;
   send(ticket:number,id:string,payload:string,replaceable:boolean):void;
   drop(ticket:number,id:string):void;
   close(ticket:number):void;
@@ -81,6 +82,10 @@ export class NearbyRoom {
     else this.post('host',type,data);
   }
   private apply(id:string,type:string,data:unknown){
+    if(type==='ping'&&typeof data==='number'&&Number.isSafeInteger(data)){
+      if(id===this.sessionId)this.emit('pong',data);else this.post(id,'pong',data);
+      return;
+    }
     this.authority?.handle(id,type,data,(message,all)=>{
       if(all||id===this.sessionId)this.emit('notice',{text:message});
       for(const peer of this.peers) if(all||peer===id)this.post(peer,'notice',{text:message});
@@ -156,7 +161,7 @@ export class NearbyRoom {
       if(!frame||typeof frame.tick!=='number'||frame.tick<=this.lastTick)return;
       this.lastTick=frame.tick;
       this.emit('frame',frame);
-    } else if(packet.type==='notice') this.emit('notice',packet.data);
+    } else if(packet.type==='notice'||packet.type==='pong')this.emit(packet.type,packet.data);
   };
   private disconnect(){void this.leave();this.onExit?.(1006);}
   async leave(){

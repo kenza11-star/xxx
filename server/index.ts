@@ -1,3 +1,4 @@
+import { readField } from '../shared/world-mode.js';
 import { tickFootball } from '../shared/workshop.js';
 import { createServer } from 'node:http';
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -30,7 +31,8 @@ class Adventure extends Room {
   private host='';
   private frame=0;
 
-  async onCreate(options:{resumeKey?:unknown}) {
+  async onCreate(options:{resumeKey?:unknown;difficulty?:unknown}) {
+    this.progress.field=readField({mode:'story',difficulty:options.difficulty});
     if(validKey(options.resumeKey)&&existsSync(fileFor(options.resumeKey))) {
       if(activeKeys.has(options.resumeKey)) throw new Error('That expedition is already live. Rejoin its room code.');
       try {
@@ -45,6 +47,13 @@ class Adventure extends Room {
     this.onMessage('hello',client=>{
       if(this.host===client.sessionId) client.send('expedition',this.key);
       this.sendFrame();
+    });
+    this.onMessage('ready',(client,value:unknown)=>{
+      const member=this.members.get(client.sessionId);
+      if(member&&typeof value==='boolean')member.player.ready=value;
+    });
+    this.onMessage('ping',(client,number:unknown)=>{
+      if(typeof number==='number'&&Number.isSafeInteger(number))client.send('pong',number);
     });
     this.onMessage('input',(client,data:unknown)=>{
       const member=this.members.get(client.sessionId);
@@ -141,7 +150,7 @@ function serve(req:IncomingMessage,res:ServerResponse) {
   const pathname=new URL(req.url??'/','http://localhost').pathname;
   if(pathname.startsWith('/matchmake/')) return;
   if(pathname==='/health') {
-    res.writeHead(200,{'Content-Type':'application/json'});
+    res.writeHead(200,{'Content-Type':'application/json','Access-Control-Allow-Origin':'*'});
     res.end('{"status":"ok"}');
     return;
   }

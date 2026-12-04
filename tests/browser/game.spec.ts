@@ -1,4 +1,10 @@
 import { devices, expect, test } from '@playwright/test';
+import type { Page } from '@playwright/test';
+async function pick(page:Page,id:string,value:string){
+  await page.locator('.game-picker').filter({has:page.locator('#'+id)}).locator('.picker-trigger').click();
+  await page.locator('#'+id+'-options [data-option="'+value+'"]').click();
+}
+
 
 test('solo game starts, advances the workshop objective, saves, loads and works offline',async({page},info)=>{
   const errors:string[]=[];
@@ -68,6 +74,13 @@ test('mobile landscape touch moves and accepts contextual action',async({browser
   await expect(page.locator('#objective')).toContainText('iron core');
   await page.getByRole('button',{name:'Skip film'}).tap();
   await expect(page.getByRole('button',{name:'Jump',exact:true})).toBeVisible();
+  const camera={x:570,y:172,id:1};
+  const move={x,y,id:0};
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[move,camera]});
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[move,{...camera,x:camera.x+34}]});
+  await expect.poll(()=>page.evaluate(()=>document.getElementById('stick')?.style.transform)).toContain('translate');
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchCancel',touchPoints:[]});
+  await expect.poll(()=>page.evaluate(()=>document.getElementById('stick')?.style.transform)).toBe('');
   await page.screenshot({path:info.outputPath('mobile.png')});
   await context.close();
 });
@@ -93,6 +106,13 @@ test('two browsers join a room, sync objective changes, and reconnect',async({br
   await guest.getByRole('button',{name:'Join room'}).click();
   await expect(guest.locator('#squad')).toContainText('2/4');
   await expect(host.locator('#squad')).toContainText('2/4');
+  await guest.getByRole('button',{name:'Room lobby'}).click();
+  await guest.getByRole('button',{name:'Set ready',exact:true}).click();
+  await expect(guest.getByRole('button',{name:'Set not ready'})).toBeVisible();
+  await host.getByRole('button',{name:'Room lobby'}).click();
+  await expect(host.locator('.squad-roster li').nth(1)).toContainText('Ready');
+  await expect(host.locator('#panel-content')).toContainText(/\d+ ms/);
+  await Promise.all([host.keyboard.press('Escape'),guest.keyboard.press('Escape')]);
   await host.keyboard.down('KeyW');
   await expect(host.locator('#action-name')).toHaveText('PIP-07');
   await host.keyboard.up('KeyW');
@@ -124,11 +144,14 @@ test('Indonesian menu, saved frame limit and touch swipe zoom',async({browser,ba
   await page.goto('/');
   await page.getByRole('button',{name:'Settings',exact:true}).tap();
   await expect(page.locator('[data-pref="fps"]')).toHaveValue('30');
-  await page.locator('[data-pref="language"]').selectOption('id');
+  await expect(page.locator('select')).toHaveCount(0);
+  await page.locator('[data-settings-tab="gameplay"]').tap();
+  await pick(page,'language','id');
   await expect(page.getByRole('heading',{name:'Pengaturan',exact:true})).toBeVisible();
-  await page.locator('[data-pref="fps"]').selectOption('60');
+  await page.locator('[data-settings-tab="graphics"]').tap();
+  await pick(page,'fps','60');
   await expect(page.locator('[data-pref="fps"]')).toHaveValue('60');
-  await page.locator('[data-pref="fps"]').selectOption('0');
+  await pick(page,'fps','0');
   await page.getByRole('button',{name:'Tutup',exact:true}).tap();
   await page.screenshot({path:info.outputPath('menu-id.png')});
   await page.reload();
@@ -175,7 +198,7 @@ test('V3 kitchen bench crafts equipment, places a rotated module, and preserves 
   await page.keyboard.press('KeyB');
   await page.locator('button[data-v3="craft"][data-id="energy"]').click();
   await expect(page.locator('#workshop-status')).toHaveText('Crafted · Energy module');
-  await page.locator('#base-turn').selectOption('1');
+  await pick(page,'base-turn','1');
   await page.locator('button[data-v3="place"]').click();
   await expect(page.locator('#workshop-status')).toHaveText('Built · Charger');
   await expect(page.locator('button[data-build-slot="0,0"]')).toHaveText('Charger');
@@ -236,5 +259,79 @@ test('V4 save slots preserve a branching ending and unlock New Game Plus',async(
   await page.reload();
   await page.locator('#continue').click();
   await expect(page.locator('#objective')).toContainText('iron core');
+  await context.close();
+});
+
+test('worlds can be created, captured, renamed, exported, imported and safely deleted',async({browser,baseURL},info)=>{
+  const context=await browser.newContext({...devices['Pixel 7 landscape'],viewport:{width:860,height:393},deviceScaleFactor:1,baseURL});
+  const page=await context.newPage();
+  await page.goto('/');
+  await expect(page.locator('#play')).toBeEnabled();
+  await page.getByRole('button',{name:'Worlds',exact:true}).tap();
+  await page.getByRole('button',{name:'Create world',exact:true}).tap();
+  await page.locator('#world-name').fill('Garden bench');
+  await pick(page,'world-mode','creative');
+  await pick(page,'world-region','3');
+  await page.getByRole('button',{name:'Create and play'}).tap();
+  await expect(page.locator('#mission-title')).toHaveText('The Backyard');
+  await page.getByRole('button',{name:'World map',exact:true}).tap();
+  const map=page.getByRole('img',{name:'The Backyard floor plan'});
+  await expect(map).toBeVisible();
+  const at=await map.boundingBox();
+  await page.touchscreen.tap(at!.x+at!.width/2,at!.y+at!.height/2);
+  await expect(map.locator('path[stroke="#9ad8ff"]')).toHaveCount(1);
+  await page.getByRole('button',{name:'Zoom in'}).tap();
+  await expect(map).not.toHaveAttribute('viewBox','-20 -16 40 32');
+  await page.screenshot({path:info.outputPath('backyard-map.png')});
+  await page.getByRole('button',{name:'Close'}).tap();
+  await page.getByRole('button',{name:'Pause',exact:true}).tap();
+  await page.getByRole('button',{name:'Main menu'}).tap();
+  await page.getByRole('button',{name:'Worlds',exact:true}).tap();
+  const garden=page.locator('.world-row').filter({hasText:'Garden bench'});
+  await expect(garden.locator('img')).toBeVisible();
+  await page.screenshot({path:info.outputPath('worlds.png')});
+  await garden.getByRole('button',{name:'Rename'}).tap();
+  await page.locator('#world-name').fill('Copper Garden');
+  await page.getByRole('button',{name:'Save name'}).tap();
+  const copper=page.locator('.world-row').filter({hasText:'Copper Garden'}).first();
+  const download=page.waitForEvent('download');
+  await copper.getByRole('button',{name:'Export'}).tap();
+  const save=await download;
+  const exportPath=info.outputPath('portable-world.json');
+  await save.saveAs(exportPath);
+  await copper.getByRole('button',{name:'Duplicate'}).tap();
+  await expect(page.locator('.world-row')).toHaveCount(2);
+  await page.locator('#world-import').setInputFiles(exportPath);
+  await expect(page.locator('.world-row')).toHaveCount(3);
+  await page.locator('.world-row').filter({hasText:'(copy)'}).getByRole('button',{name:'Delete',exact:true}).tap();
+  await page.getByRole('button',{name:'Cancel',exact:true}).tap();
+  await expect(page.locator('.world-row')).toHaveCount(3);
+  await page.locator('.world-row').filter({hasText:'(copy)'}).getByRole('button',{name:'Delete',exact:true}).tap();
+  await page.getByRole('button',{name:'Delete world',exact:true}).tap();
+  await expect(page.locator('.world-row')).toHaveCount(2);
+  await page.reload();
+  await page.getByRole('button',{name:'Worlds',exact:true}).tap();
+  await expect(page.locator('.world-row')).toHaveCount(2);
+  await context.close();
+});
+
+test('touch crafting previews a shaped item and commits the consumed stack',async({browser,baseURL},info)=>{
+  const context=await browser.newContext({...devices['Pixel 7 landscape'],viewport:{width:860,height:393},deviceScaleFactor:1,baseURL});
+  const page=await context.newPage();
+  await page.goto('/');
+  await page.locator('#play').tap();
+  await page.getByRole('button',{name:'Inventory',exact:true}).last().tap();
+  await page.getByRole('button',{name:'Crafting',exact:true}).tap();
+  await page.locator('[data-ingredient="a"]').tap();
+  await page.locator('[data-craft-cell="0"]').tap();
+  await page.locator('[data-ingredient="f"]').tap();
+  await page.locator('[data-craft-cell="1"]').tap();
+  await expect(page.locator('.craft-output')).toContainText('Copper wire');
+  await page.screenshot({path:info.outputPath('crafting-grid.png')});
+  await page.getByRole('button',{name:'Craft one',exact:true}).tap();
+  await expect(page.locator('#workshop-status')).toHaveText('Crafted · 2 × Copper wire');
+  await expect(page.locator('[data-ingredient="w"]')).toContainText('2 / 2');
+  await page.getByRole('button',{name:'Craft one',exact:true}).tap();
+  await expect(page.locator('#workshop-status')).toHaveText('Not enough ingredients.');
   await context.close();
 });

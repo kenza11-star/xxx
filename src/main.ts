@@ -1,13 +1,24 @@
+import { CraftUi } from './craft-ui.js';
+import { quantity } from '../shared/crafting.js';
+import { copyWorld, importWorld, makeWorld, worldName } from './worlds.js';
+import type { World } from './worlds.js';
+import { difficulties, freeField, modes } from '../shared/world-mode.js';
+import type { Difficulty, WorldMode } from '../shared/world-mode.js';
+import { drawSurvey, filters, reveal } from './survey.js';
+import type { Filter } from './survey.js';
+import { installGameUi, picker, slider, toggle } from './game-ui.js';
 import { activeScene, canWaystations, conversation, filmLines, guardian, guardianGoals, isStory, outcomes, sceneElapsed, storyMissions, storyStart, trust } from '../shared/story.js';
 import { climate, isV3, missionDetails, rideObjectives } from '../shared/expansion.js';
-import { atBench, constructionChapter, modules, onGrid, pieceId, recipes, resources, tickFootball } from '../shared/workshop.js';
+import { atBench, constructionChapter, modules, nearbyStorage, onGrid, pieceId, recipes, resources, tickFootball } from '../shared/workshop.js';
 import type { Gear, Module } from '../shared/workshop.js';
 import { vehicles } from '../shared/vehicles.js';
 import { NearbyRoom } from './nearby-room.js';
 import { translator, translateTree, missionNotes } from './language.js';
-import { floorBounds, labGate, labWalls, regionSolids } from '../shared/layout.js';
+
 import { FrameClock } from './frame-rate.js';
 import './style.css';
+import './v5.css';
+installGameUi();
 import type { Room } from 'colyseus.js';
 import { allStations, campaignChapters, challengeKinds, chapters, colors, emotes, expressions, finales, raceRoute, regions, stationsFor, v2Notes } from '../shared/campaign.js';
 import type { Station } from '../shared/campaign.js';
@@ -17,7 +28,7 @@ import { checkpointPlayer, fixedStep, initPhysics, Physics } from '../shared/phy
 import { loadRobot } from './robot.js';
 import { View } from './view.js';
 import { Input } from './input.js';
-import { prefsRead, readSave, soloSlots, writeSave } from './storage.js';
+import { deleteWorld, prefsRead, readSave, readWorlds, soloSlots, writeSave, writeWorld } from './storage.js';
 import type { Prefs, SoloSlot } from './storage.js';
 import { audioFrame, audioOn, audioVolume, cue } from './audio.js';
 
@@ -34,7 +45,8 @@ const remoteDefault=(import.meta.env.VITE_MULTIPLAYER_URL as string|undefined) |
 const verbs:Record<Station['verb'],string>={talk:'Talk',use:'Use',magnet:'Magnet',pulse:'Pulse',plate:'Close circuit',collect:'Recover',choose:'Choose',race:'Start race',build:'Fabricate',vehicle:'Drive',repair:'Repair',climb:'Climb',rest:'Rest',push:'Push',carry:'Pick up',deliver:'Insert battery'};
 const keyLabel:Record<string,string>={KeyE:'E',KeyF:'F',Enter:'Enter',Space:'Space',KeyQ:'Q',KeyX:'X'};
 const panelTitles:Record<string,[string,string]>={
-  pause:['Expedition','Paused'],settings:['System setup','Settings'],multiplayer:['Expedition network','Multiplayer'],map:['House survey','World map'],
+  worlds:['Local saves','Worlds'], 'world-new':['Worlds','Create world'], 'world-rename':['Worlds','Rename world'], 'world-delete':['Worlds','Delete world'],
+  lobby:['Squad','Room lobby'], craft:['Fabrication','Crafting'], credits:['Credits','Little Units'], pause:['Expedition','Paused'],settings:['System setup','Settings'],multiplayer:['Expedition network','Multiplayer'],map:['House survey','World map'],
   journal:['Mission records','Journal'],inventory:['Equipment bay','Inventory'],customize:['Display calibration','Customize'],emotes:['Short-range comms','Signals'],
   workshop:['Equipment','Workshop'],garage:['Equipment','Vehicle garage'],help:['Field manual','Controls'],choice:['Final decision','The network'],ending:['Campaign complete','Homecoming'],overwrite:['Solo checkpoint','New expedition'], story:['Campaign','Chapters and saves'], dialogue:['Conversation','Dialogue'], gallery:['Field records','Archive and achievements'], 'replay-result':['Chapter replay','Chapter complete'],
 };
@@ -46,6 +58,21 @@ let beforePanel:HTMLElement|null=null;
 let slot:SoloSlot='solo';
 const saves=new Map<SoloSlot,Progress>();
 let save:Progress|null=null;
+const worlds=new Map<string,World>();
+let activeWorld:World|undefined;
+let selectedWorld='';
+let worldSeconds=0;
+let worldAutosave=0;
+let lastWorld='';
+let worldBusy=false;
+let worldNotice='';
+const draft={mode:'story' as WorldMode,difficulty:'standard' as Difficulty,inventory:'standard',region:0,name:''};
+let survey=new Map<number,Set<number>>();
+const waypoints=new Map<number,readonly [number,number]>();
+let mapFilter:Filter='all';
+const mapCamera={x:0,z:0,zoom:1};
+let mapDrag:{id:number;x:number;y:number;changed:boolean}|undefined;
+let mapClock=0;
 let replay:{chapter:number;elapsed:number}|null=null;
 let dialogueSite:Station|null=null;
 let wasFilm=false;
@@ -72,14 +99,24 @@ let toastTimer=0;
 let regionTimer=0;
 let saveStatus='';
 let mapRegion=0;
+let settingsTab='graphics';
 let buildKind:Module='charger',buildTurn=0,buildSlot='0,0';
 let photo=false;
 let workshopMessage='';
+const craft=new CraftUi();
+let equipped=0;
+let lastHotbar='';
 let trackedStation='';
 let coopMessage='';
+let latency:number|undefined;
+let pingNext=0,pingSent=0,pingSerial=0;
+let roomDifficulty:Difficulty='standard';
+let lobbySignature='';
+let canConfigureRoom=false;
 let nearbyMode:'wifi'|'bluetooth'|'online'='wifi';
 let devices:{address:string;name:string}[]=[];
-const localMultiplayer=android;
+const localMultiplayer=android&&typeof window.LittleUnitsNearby==='object';
+const bluetooth=localMultiplayer&&window.LittleUnitsNearby?.bluetoothSupported?.()===true;
 const displayedRegions=travelChapters(0).map(index=>chapters[index].region);
 
 const input=new Input(prefs,()=>!title&&!panel&&ready&&!film(),code=>{
@@ -101,7 +138,10 @@ const input=new Input(prefs,()=>!title&&!panel&&ready&&!film(),code=>{
   if(code==='Minus') input.zoom(.55);
   if(code==='Equal') input.zoom(-.55);
   if(code==='KeyM') openPanel('map');
-  if(code==='KeyI') openPanel('inventory');
+  if(code==='KeyI')openPanel('inventory');
+  if(code==='KeyK')openPanel('craft');
+  if(/^Digit[1-9]$/.test(code)){equipped=Number(code.slice(5))-1;useEquipment();}
+  if(code==='KeyF'&&prefs.interact!=='KeyF')useEquipment();
   if(code==='KeyR') openPanel('emotes');
   if(code==='KeyC') input.orient();
 });
@@ -117,8 +157,8 @@ function refreshLanguage(){
 }
 function notify(value:string) {
   if(!value) return;
-  if(panel==='workshop'||panel==='garage'||panel==='customize')workshopMessage=value;
-  if((panel==='workshop'||panel==='garage'||panel==='customize')&&el('workshop-status'))text('workshop-status',value);
+  if(panel==='workshop'||panel==='garage'||panel==='customize'||panel==='craft')workshopMessage=value;
+  if((panel==='workshop'||panel==='garage'||panel==='customize'||panel==='craft')&&el('workshop-status'))text('workshop-status',value);
   text('toast',value);hide('toast',false);
   window.clearTimeout(toastTimer);
   toastTimer=window.setTimeout(()=>hide('toast',true),5000);
@@ -139,12 +179,12 @@ function announceRegion(){
 function hud() {
   const chapter=chapters[progress.chapter];
   const route=campaignChapters(progress.chapter);
-  text('chapter',tr('CHAPTER')+' '+String(route.indexOf(progress.chapter)+1).padStart(2,'0')+' / '+String(route.length).padStart(2,'0'));
-  text('mission-title',chapter.title);
+  text('chapter',freeField(progress.field)?tr(progress.field!.mode):tr('CHAPTER')+' '+String(route.indexOf(progress.chapter)+1).padStart(2,'0')+' / '+String(route.length).padStart(2,'0'));
+  text('mission-title',freeField(progress.field)?regions[chapters[locationChapter(progress)].region].name:chapter.title);
   const scene=film();
   const chapterId=locationChapter(progress);
   const machine=guardian(chapterId,worldTime,progress.activated.includes(guardianGoals[chapterId]));
-  const objective=progress.ending?'Expedition complete. Revisit districts from the world map.':chapter.hints[progress.step];
+  const objective=freeField(progress.field)?'Explore districts and track destinations from the world map.':progress.ending?'Expedition complete. Revisit districts from the world map.':chapter.hints[progress.step];
   text('objective',objective);
   hide('hazard-status',!machine||goal(progress)!==guardianGoals[chapterId]);
   if(machine)text('hazard-status',tr(machine.name)+' · '+tr(machine.active?'Wait / keep clear':'Contact safe'));
@@ -169,15 +209,16 @@ function hud() {
   const circuit=player.race&&challengeKinds[player.race.station]==='puzzle'&&atCheckpoint(player,player.race);
   const release=!location&&player.cargo&&[10,23].includes(progress.chapter);
   const verb=kick?'Kick':circuit?'Activate checkpoint':location?verbs[location.verb]:player.vehicle?'Exit cart':release?'Release grip':'';
-  hide('prompt',!verb||Boolean(panel)||!!scene);
+  hide('prompt',!prefs.tutorials||!verb||Boolean(panel)||!!scene);
   text('action-key',keyLabel[prefs.interact]);
   text('action-label',verb);
   text('action-name',kick?'Football':circuit?'Circuit Trial':release?'Reserve power cell':location?.label??(player.ride?vehicles[player.ride.kind].name:'RC Cart'));
-  text('mission-step',progress.ending?'':(progress.step+1)+'/'+chapter.steps.length);
+  text('mission-step',freeField(progress.field)||progress.ending?'':(progress.step+1)+'/'+chapter.steps.length);
   text('touch-action',kick?'KICK':player.vehicle&&!location?'EXIT':location?location.verb==='pulse'?'PULSE':location.verb==='magnet'?'PULL':'ACT':'ACT');
   button('touch-action').disabled=!verb;
+  renderHotbar();
   hide('squad',!multiplayer);
-  if(multiplayer) text('squad',room?(room instanceof NearbyRoom?'':tr('CODE')+' '+roomCode+' · ')+(1+[...others.values()].filter(p=>p.online).length)+'/4':'RECONNECTING…');
+  if(multiplayer) text('squad',room?(room instanceof NearbyRoom?'':tr('CODE')+' '+roomCode+' · ')+(1+[...others.values()].filter(p=>p.online).length)+'/4'+(latency===undefined?'':' · '+latency+' ms'):'RECONNECTING…');
   const challenge=player.race??[...others.values()].find(unit=>unit.race?.mode==='relay')?.race;
   const scoreboard=locationChapter(progress)===18&&pitchBall&&pitchBall.remaining>0?pitchBall:undefined;
   hide('race-hud',!challenge&&!scoreboard);
@@ -189,8 +230,15 @@ function hud() {
 }
 async function persist(manual=false) {
   if(multiplayer||replay) return;
-  const snapshot=loadProgress(progress), target=slot;
+  const snapshot=loadProgress(progress),target=slot,world=activeWorld;
   try {
+    if(world){
+      world.progress=snapshot;world.played=Date.now();world.seconds+=Math.floor(worldSeconds);worldSeconds%=1;
+      world.survey=Object.fromEntries([...survey].map(([id,cells])=>[id,[...cells]]));
+      await writeWorld(world);
+      if(manual)notify('Checkpoint saved on this device.');
+      return;
+    }
     await writeSave(snapshot,target);
     saves.set(target,snapshot);
     if(slot!==target)return;
@@ -207,16 +255,34 @@ function applyPrefs<K extends keyof Prefs>(key:K,value:Prefs[K]) {
   try { localStorage.setItem('lu:prefs',JSON.stringify(prefs)); }
   catch { /* Keep settings for the current tab when persistent storage is unavailable. */ }
   document.body.classList.toggle('left-hand',prefs.leftHand);
-  if(key==='quality') view?.setQuality(prefs.quality);
+  if(['quality','resolution','texture','antialias','shadows','reflections','vegetation','particles','post'].includes(key))view?.configure(prefs);
+  applyControlStyle();
   if(key==='volume'||key==='music'||key==='effects'||key==='ambience')audioVolume(prefs.volume,prefs.music,prefs.effects,prefs.ambience);
   document.body.classList.toggle('large-subtitles',prefs.largeText);
   if(key==='color'||key==='expression'){
     player.color=prefs.color;player.expression=prefs.expression;appearance();
   }
 }
-function start(expedition:Progress) {
+function applyControlStyle(){
+  const root=document.body.style;
+  root.setProperty('--stick-size',String(prefs.stickSize));
+  root.setProperty('--action-size',String(prefs.actionSize));
+  root.setProperty('--stick-lift',Math.round(prefs.stickLift*100)+'px');
+  root.setProperty('--action-lift',Math.round(prefs.actionLift*100)+'px');
+  root.setProperty('--controls-inset',Math.round(prefs.controlsInset*100)+'px');
+  document.body.classList.toggle('jump-left',prefs.jumpLeft);
+  root.setProperty('--control-opacity',String(prefs.controlOpacity));
+}
+function start(expedition:Progress,world?:World) {
   audioOn(prefs.volume,prefs.music,prefs.effects,prefs.ambience);
   wasFilm=false;
+  activeWorld=world;worldSeconds=0;worldAutosave=0;waypoints.clear();
+  survey=new Map(Object.entries(world?.survey??{}).map(([key,cells])=>[Number(key),new Set(cells)]));
+  if(world){
+    lastWorld=world.id;
+    try{localStorage.setItem('lu:last-world',lastWorld);}catch{ /* Keep the world open in this session. */ }
+    button('continue').disabled=false;
+  }
   if(!multiplayer) {
     progress=loadProgress(expedition);
     physics.remove(player);
@@ -226,13 +292,22 @@ function start(expedition:Progress) {
     worldTime=physics.time=0;
     physics.reconcile(player);
   }
+  frameBudget=0;pendingJump=false;
   title=false;
   hide('title',true);hide('hud',false);document.body.classList.add('in-game');
-  input.orient();closePanel();hud();announceRegion();
+  input.clear();input.orient();closePanel();hud();announceRegion();
+  if(world){
+    void persist();
+    view.thumbnail(thumbnail=>{
+      if(activeWorld===world&&world.thumbnail!==thumbnail){world.thumbnail=thumbnail;void persist();}
+    });
+  }
 }
 function toTitle(){
   if(photo)photoMode(false);
   if(!multiplayer&&!title) void persist();
+  activeWorld=undefined;
+  lastHotbar='';
   const previous=room;
   room=null;multiplayer=false;roomCode='';others.clear();awaitedFrame=false;
   rejoinGeneration++;
@@ -242,6 +317,7 @@ function toTitle(){
   }
   replay=null;wasFilm=false;hide('cinematic',true);document.body.classList.remove('in-cinematic');
   title=true;closePanel();hide('hud',true);hide('title',false);document.body.classList.remove('in-game');
+  button('continue').disabled=!save&&!worlds.has(lastWorld);
   button('play').focus();
 }
 function perform(action:Action){
@@ -254,16 +330,18 @@ function perform(action:Action){
   }
   if(before!==JSON.stringify(progress)) void persist();
   if(progress.ending&&action.kind==='choose') openPanel('ending');
-  if(panel==='workshop'||panel==='garage')renderPanel();
+  if(panel==='workshop'||panel==='garage'||panel==='craft')renderPanel();
   hud();
 }
 function finishReplay(){
   if(!replay)return;
   const {chapter,elapsed}=replay;
   const time=Math.max(.01,Math.round(elapsed*100)/100);
-  if(save?.story&&time<(save.story.best?.[chapter]??Infinity)){
-    (save.story.best??={})[chapter]=time;
-    void writeSave(save,slot).catch(()=>notify('Could not save the replay time.'));
+  const world=activeWorld;
+  const source=world?.progress??save;
+  if(source?.story&&time<(source.story.best?.[chapter]??Infinity)){
+    (source.story.best??={})[chapter]=time;
+    void (world?writeWorld(world):writeSave(source,slot)).catch(()=>notify('Could not save the replay time.'));
   }
   openPanel('replay-result');
 }
@@ -298,32 +376,90 @@ function interact(){
   if(conversation(site.id)&&goal(progress)===site.id&&!progress.ending){dialogueSite=site;openPanel('dialogue');return;}
   if(site.verb==='choose'&&goal(progress)===site.id&&!progress.ending){openPanel('choice');return;}
   perform({id:site.id,kind:site.verb});
+  if(prefs.haptics)navigator.vibrate?.(12);
   if(site.id==='builders-work'||site.id==='sky-workbench'||site.id==='story-workbench'||site.id.startsWith('base-')&&site.verb==='use')openPanel('workshop');
 }
 
-function choiceList(values:readonly string[],selected:number){
-  return values.map((value,i)=>'<option value="'+i+'"'+(i===selected?' selected':'')+'>'+value+'</option>').join('');
+const values=(labels:readonly string[])=>labels.map((label,i)=>[i,label] as const);
+const prefPicker=(label:string,key:keyof Prefs,options:readonly (readonly [string|number,string])[])=>picker(label,key,options,String(prefs[key]),'data-pref="'+key+'"');
+const hotbar=['Magnet','Pulse','Energy cell','Repair module','Field kit','Crafting','Inventory','World map','Signals'];
+const symbols=['∪','ϟ','▣','✚','◇','⊞','▤','⌖','◌'];
+function renderHotbar(){
+  const stock=progress.workshop;
+  const cell=stock?quantity(stock,'e'):0,repair=stock?quantity(stock,'r'):0;
+  const key=[equipped,cell,repair,prefs.language].join('/');
+  if(key===lastHotbar)return;
+  lastHotbar=key;
+  el('hotbar').innerHTML=hotbar.map((name,index)=>'<button data-hotbar="'+index+'" aria-label="'+safe(tr(name))+'" aria-pressed="'+(index===equipped)+'"><span aria-hidden="true">'+symbols[index]+'</span><small>'+(index===2?cell:index===3?repair:index+1)+'</small></button>').join('');
+  const action=button('touch-equipment');action.setAttribute('aria-label',tr('Use equipped item')+' · '+tr(hotbar[equipped]));action.textContent=symbols[equipped];
 }
-function mapMarkup() {
-  const id=displayedRegions[mapRegion],current=chapters[locationChapter(progress)].region;
-  const same=id===current,region=regions[id];
-  const dots=same?liveStations(progress,worldTime).filter(site=>(!site.secret||progress.workshop?.gear.includes('scanner'))&&!progress.collected.includes(site.id)):[];
-  const marker=(x:number,z:number,ours:boolean)=>'<circle cx="'+x+'" cy="'+z+'" r="'+(ours?.34:.29)+'" fill="'+(ours?'#e9ead6':'#94bda6')+'"><title>'+(ours?'Your unit':'Squad unit')+'</title></circle>';
-  const localLab=same&&locationChapter(progress)===12;
-  const rects=[...regionSolids(id,same&&progress.activated.includes('base')).slice(4),...(localLab?[...labWalls,...(progress.activated.includes('lab-fuse')?[]:[labGate])]:[])].map(({p,size})=>'<rect x="'+(p[0]-size[0]/2)+'" y="'+(p[2]-size[2]/2)+'" width="'+size[0]+'" height="'+size[2]+'" fill="#5b6255"/>').join('');
-  const pins=dots.map(site=>{
-    const [x,,z]=stationPosition(progress,site.id,worldTime,[player,...others.values()])??site.p;
-    return '<circle cx="'+x+'" cy="'+z+'" r=".33" fill="'+(site.id===trackedStation?'#91d9c5':site.id===goal(progress)?'#f1bc78':'#7e8979')+'"><title>'+safe(tr(site.label))+'</title></circle>';
-  }).join('');
-  const activities=dots.filter(site=>site.verb==='race'||site.verb==='repair'||site.verb==='vehicle');
-  const tracking=same&&activities.length
-    ?'<div class="map-links"><button data-track="">'+safe(tr('Track objective'))+'</button>'+activities.map(site=>'<button data-track="'+site.id+'" aria-pressed="'+(site.id===trackedStation)+'">'+safe(tr(site.label))+'</button>').join('')+'</div>':'';
-
-  return '<div class="map-links">'+displayedRegions.map((key,i)=>'<button data-map="'+i+'" aria-pressed="'+(i===mapRegion)+'">'+safe(regions[key].name.replace('The ',''))+'</button>').join('')+'</div>'
-    +'<div class="map-wrap"><svg role="img" aria-label="'+safe(region.name)+' floor plan" viewBox="-19.4 -16 38.8 32"><rect x="'+floorBounds.left+'" y="'+floorBounds.back+'" width="'+(floorBounds.right-floorBounds.left)+'" height="'+(floorBounds.front-floorBounds.back)+'" fill="#27362a" stroke="#71806c" stroke-width=".1"/>'
-    +'<path d="M-11 0h22M0-12v23M-11-6h22M-11 6h22" fill="none" stroke="#65735d" stroke-opacity=".38" stroke-width=".07" stroke-dasharray=".3 .25"/>'+rects+pins+
-    (same?marker(player.x,player.z,true)+[...others.values()].filter(p=>p.online).map(p=>marker(p.x,p.z,false)).join(''):'')+'</svg></div><p>'+safe(tr(region.subtitle))+(same?' · '+tr('Amber marks your current objective.'):'')+'</p>'+
-    (progress.ending&&!same?'<button data-action="travel">Travel to '+safe(region.name.replace(/^The /,''))+'</button>':'')+tracking;
+function useEquipment(){
+  if(title||panel||!!film()||photo)return;
+  if(equipped===0||equipped===1){
+    const verb=equipped===0?'magnet':'pulse';
+    const site=nearby(progress,player,worldTime,[player,...others.values()],verb);
+    if(site)perform({kind:verb,id:site.id});
+    else notify(verb==='magnet'?'Move close to a magnetic object.':'Move close to a circuit.');
+  }else if(equipped===2||equipped===3)perform({kind:'use-item',id:equipped===2?'e':'r'});
+  else if(equipped===4)perform({kind:'kit',id:''});
+  else openPanel(['craft','inventory','map','emotes'][equipped-5]);
+  if(prefs.haptics)navigator.vibrate?.(12);
+}
+function drawMap(mini=false){
+  const current=locationChapter(progress), route=travelChapters(progress.chapter);
+  const selected=displayedRegions[mapRegion]===chapters[current].region?current:route[mapRegion];
+  const chapter=mini?current:selected;
+  return drawSurvey({chapter,progress,players:[player,...others.values()],time:worldTime,cells:survey.get(chapter)??new Set(),
+    filter:mini?'all':mapFilter,tracking:trackedStation,waypoint:waypoints.get(chapter),names:tr});
+}
+function redrawMap(){
+  const svg=el<HTMLElement>('survey-plan');
+  if(svg){
+    const span=40/mapCamera.zoom;
+    svg.setAttribute('viewBox',[mapCamera.x-span/2,mapCamera.z-span*.4,span,span*.8].join(' '));
+    svg.innerHTML=drawMap();
+  }
+}
+function mapMarkup(){
+  const region=regions[displayedRegions[mapRegion]],current=locationChapter(progress);
+  const same=chapters[current].region===displayedRegions[mapRegion];
+  const unlocked=progress.ending||freeField(progress.field);
+  const revealed=survey.get(same?current:travelChapters(progress.chapter)[mapRegion])?.size??0;
+  const stations=same?liveStations(progress,worldTime).filter(site=>!site.secret&&['race','repair','vehicle','rest'].includes(site.verb)):[];
+  return '<nav class="map-links">'+displayedRegions.map((id,i)=>'<button data-map="'+i+'" aria-pressed="'+(i===mapRegion)+'">'+safe(regions[id].name.replace('The ',''))+'</button>').join('')+'</nav>'+
+    '<div class="map-wrap"><svg id="survey-plan" role="img" aria-label="'+safe(region.name)+' floor plan" viewBox="-20 -16 40 32">'+drawMap()+'</svg>'+
+    '<div class="map-tools"><button data-map-scale="in" aria-label="Zoom in">+</button><button data-map-scale="out" aria-label="Zoom out">−</button><button data-map-scale="reset">Reset</button></div></div>'+
+    '<div class="screen-tabs">'+filters.map(filter=>'<button data-map-filter="'+filter+'" aria-pressed="'+(filter===mapFilter)+'">'+safe(tr(filter))+'</button>').join('')+'</div>'+
+    '<p>'+safe(tr(revealed?'Tap the map to set a waypoint. Drag to pan.':'Unsurveyed district. Markers appear as you explore.'))+'</p>'+
+    '<div class="panel-row"><button data-action="clear-waypoint">Clear waypoint</button><button data-track="">Track objective</button>'+
+    (unlocked&&!same?'<button data-action="travel">Travel to '+safe(region.name.replace(/^The /,''))+'</button>':'')+'</div>'+
+    (stations.length?'<div class="map-links">'+stations.map(site=>'<button data-track="'+site.id+'">'+safe(tr(site.label))+'</button>').join('')+'</div>':'');
+}
+function surveyFrame(dt:number){
+  mapClock+=dt;if(mapClock<.2)return;mapClock=0;
+  const chapter=locationChapter(progress);
+  let cells=survey.get(chapter);
+  if(!cells){cells=new Set();survey.set(chapter,cells);}
+  for(const actor of [player,...others.values()])if(actor.online)reveal(cells,actor.x,actor.z);
+  if(panel==='map')redrawMap();
+  hide('minimap',!prefs.minimap||photo||!!film());
+  if(prefs.minimap){
+    const mini=el('mini-plan');
+    mini.setAttribute('viewBox',[player.x-6,player.z-6,12,12].join(' '));
+    mini.style.transform=prefs.rotateMap?'rotate('+(-input.rotation)+'rad)':'';
+    mini.innerHTML=drawMap(true);
+  }
+}
+function worldCard(world:World){
+  const hours=Math.floor(world.seconds/3600),minutes=Math.floor(world.seconds/60)%60;
+  const labels=world.progress.field;
+  const visited=Object.keys(world.survey??{}).length;
+  const last=world.played?new Intl.DateTimeFormat(prefs.language,{dateStyle:'medium'}).format(world.played):tr('Unplayed');
+  return '<article class="world-row">'+(world.thumbnail?'<img alt="" src="'+safe(world.thumbnail)+'">':'<div class="world-thumb">'+safe(regions[chapters[locationChapter(world.progress)].region].name)+'</div>')+
+    '<div class="world-meta"><strong>'+safe(world.name)+'</strong><span>'+safe(tr(labels?.mode??'story'))+' · '+safe(tr(labels?.difficulty??'standard'))+' · '+last+'</span>'+
+    '<small>'+hours+' h '+minutes+' min · '+visited+' '+tr('districts visited')+' · '+(world.progress.story?.completed.length??0)+' '+tr('chapters complete')+'</small></div>'+
+    '<div class="world-actions">'+[['open','Open'],['rename','Rename'],['duplicate','Duplicate'],['export','Export'],['delete','Delete']].map(([action,label])=>
+      '<button '+(action==='open'?'class="primary" ':'')+'data-world-action="'+action+'" data-world-id="'+world.id+'">'+label+'</button>').join('')+'</div></article>';
 }
 function renderPanel(){
   drawPanel();
@@ -337,9 +473,47 @@ function drawPanel(){
   text('panel-tag',tag);text('panel-title',panel==='ending'&&progress.ending?endingInfo().title:heading);
   const makeButton=(name:string,actName:string,primary=false)=>'<button '+(primary?'class="primary" ':'')+'data-action="'+actName+'">'+name+'</button>';
   const nav=(name:string,id:string)=>'<button data-panel="'+id+'">'+name+'</button>';
+  if(panel==='worlds'){
+    content.innerHTML='<div class="panel-row">'+nav('Create world','world-new')+
+      '<label class="grow">Import world <input type="file" id="world-import" accept=".json,application/json"></label></div>'+
+      '<p class="form-status" role="status">'+safe(tr(worldNotice))+'</p>'+
+      ([...worlds.values()].sort((a,b)=>(b.played||b.created)-(a.played||a.created)).map(worldCard).join('')||'<p>Create a world to keep its own progress. Earlier saves are available in Chapters and saves.</p>')+
+      '<div class="panel-row">'+nav('Chapters and saves','story')+nav('Multiplayer','multiplayer')+'</div>';
+    return;
+  }
+  if(panel==='world-new'){
+    content.innerHTML='<div class="settings-grid"><label>World name <input id="world-name" type="text" maxlength="48" value="'+safe(draft.name)+'" autocomplete="off"></label>'+
+      picker('Mode','world-mode',modes.map(mode=>[mode,mode]),draft.mode)+picker('Difficulty','world-difficulty',difficulties.map(level=>[level,level]),draft.difficulty)+
+      (draft.mode==='story'?'':picker('Starting district','world-region',displayedRegions.map((id,index)=>[index,regions[id].name]),draft.region))+
+      picker('Starting inventory','world-inventory',[['standard','Standard kit'],['supplies','Extra materials']],draft.inventory)+
+      '</div><p>Local world · Authored house layout</p><div class="panel-row">'+makeButton('Create and play','world-create',true)+nav('Back to worlds','worlds')+'</div>'+
+      '<p role="status">'+safe(tr(worldNotice))+'</p>';
+    return;
+  }
+  if(panel==='world-rename'||panel==='world-delete'){
+    const world=worlds.get(selectedWorld);
+    if(!world){content.innerHTML=nav('Back to worlds','worlds');return;}
+    content.innerHTML=(panel==='world-delete'?'<p>Delete <strong>'+safe(world.name)+'</strong> and its local checkpoint?</p>':'<label>World name<input id="world-name" maxlength="48" value="'+safe(world.name)+'"></label>')+
+      '<div class="panel-row">'+makeButton(panel==='world-delete'?'Delete world':'Save name',panel==='world-delete'?'world-delete-confirm':'world-rename-confirm',true)+nav('Cancel','worlds')+'</div>'+
+      '<p role="status">'+safe(tr(worldNotice))+'</p>';
+    return;
+  }
+  if(panel==='lobby'){
+    const team=[player,...others.values()];
+    content.innerHTML='<div class="panel-row"><strong>'+safe(roomCode)+'</strong><span class="form-status">'+(latency===undefined?tr('Measuring connection…'):latency+' ms')+'</span></div>'+
+      '<ol class="squad-roster">'+Array.from({length:4},(_,i)=>{
+        const unit=team[i];
+        return '<li><span class="roster-unit" data-color="'+(unit?.color??0)+'" aria-hidden="true"></span><div><strong>'+safe(tr(i===0?'Your unit':unit?'Squad unit':'Empty slot'))+'</strong><small>'+safe(tr(!unit?'Available':!unit.online?'Reconnecting':unit.ready?'Ready':'Not ready'))+'</small></div></li>';
+      }).join('')+'</ol><div class="panel-row">'+makeButton(player.ready?'Set not ready':'Set ready','ready',true)+
+      (roomCode==='Bluetooth'?'':makeButton('Copy room code','copy'))+(room instanceof NearbyRoom?'':makeButton('Copy invitation','invite'))+'</div>'+
+      (canConfigureRoom?'<h3>Host settings</h3><p>'+safe(tr('Difficulty'))+' · '+safe(tr(progress.field?.difficulty??'standard'))+'</p>'+
+      (progress.workshop?'<button data-v3="access" data-id="'+(progress.workshop.access==='team'?'host':'team')+'">'+safe(tr(progress.workshop.access==='team'?'Team can spend':'Host can spend'))+'</button>':''):'')+
+      '<p class="form-status" id="pause-status" role="status"></p>';
+    return;
+  }
   if(panel==='multiplayer'){
-    const tabs='<div class="network-tabs network-tabs-v2">'+(['wifi','bluetooth','online'] as const).map((link,i)=>
-      '<button data-link="'+link+'" aria-pressed="'+(nearbyMode===link)+'">'+['Wi-Fi / hotspot','Bluetooth','Online'][i]+'</button>').join('')+'</div>';
+    const tabs='<div class="network-tabs network-tabs-v2">'+(['wifi','bluetooth','online'] as const).filter(link=>link!=='bluetooth'||bluetooth).map(link=>
+      '<button data-link="'+link+'" aria-pressed="'+(nearbyMode===link)+'">'+({wifi:'Wi-Fi / hotspot',bluetooth:'Bluetooth',online:'Online'})[link]+'</button>').join('')+'</div>';
     if(localMultiplayer&&nearbyMode!=='online'){
       content.innerHTML=tabs+
         (nearbyMode==='wifi'
@@ -349,7 +523,7 @@ function drawPanel(){
         (nearbyMode==='wifi'
           ?'<form id="nearby-join" class="panel-row"><label class="grow">Room code<input id="nearby-code" placeholder="192.168.1.4:42000/123456" spellcheck="false" required></label><button>Join room</button></form>'
           :'<button data-action="nearby-scan">List paired phones</button>'+
-            '<label>Paired phone<select id="nearby-device">'+devices.map(d=>'<option value="'+safe(d.address)+'">'+safe(d.name)+'</option>').join('')+'</select></label>'+
+            picker('Paired phone','nearby-device',devices.map(d=>[d.address,d.name]),devices[0]?.address??'')+
             '<button data-action="nearby-join"'+(devices.length?'':' disabled')+'>Join room</button>')+
         '<p class="form-status" id="connection-status" role="status"></p>';
       el('nearby-join')?.addEventListener('submit',event=>{event.preventDefault();void connectNearby(false);});
@@ -357,6 +531,7 @@ function drawPanel(){
       return;
     }
     content.replaceChildren(el<HTMLTemplateElement>('multiplayer-template').content.cloneNode(true));
+    el('join-form').insertAdjacentHTML('beforebegin',picker('Room difficulty','room-difficulty',difficulties.map(level=>[level,level]),roomDifficulty));
     if(localMultiplayer)content.insertAdjacentHTML('afterbegin',tabs);
     const address=el<HTMLInputElement>('server-address');
     address.value=localStorage.getItem('lu:server')||remoteDefault;
@@ -407,8 +582,13 @@ function drawPanel(){
   if(panel==='pause'){
     content.innerHTML='<p>'+ (multiplayer?'Room '+safe(roomCode)+' · The expedition keeps running.':'Your solo expedition is paused.')+'</p><div class="panel-row">'+
       makeButton('Resume','close',true)+(multiplayer?(roomCode==='Bluetooth'?'':makeButton('Copy room code','copy')+(room instanceof NearbyRoom?'':makeButton('Copy invitation','invite'))):(replay?'<span>Chapter replay</span>':makeButton('Save checkpoint','save')+makeButton('Load checkpoint','reload')))+
-      '</div><div class="panel-row">'+nav('Settings','settings')+nav('Customize','customize') +nav('Journal','journal')+nav('Chapters','story')+nav('Controls','help')+(progress.workshop?nav('Workshop','workshop')+nav('Vehicle garage','garage'):'')+makeButton('Photo mode','photo')+'</div>'+makeButton('Main menu','title')+
+      '</div><div class="panel-row">'+nav('Settings','settings')+nav('Customize','customize') +nav('Journal','journal')+(multiplayer?nav('Room lobby','lobby'):'')+nav('Chapters','story')+nav('Controls','help')+(progress.workshop?nav('Workshop','workshop')+nav('Vehicle garage','garage'):'')+makeButton('Photo mode','photo')+'</div>'+makeButton('Main menu','title')+
       '<p class="form-status" id="pause-status" role="status"></p>';
+    return;
+  }
+  if(panel==='craft'){
+    const storage=nearbyStorage(progress,player,locationChapter(progress));
+    content.innerHTML=progress.workshop?craft.render(progress.workshop,atBench(progress,player,locationChapter(progress)),progress.chapter,workshopMessage,progress.field?.mode==='creative',tr,storage?pieceId(storage):''):'<p>This legacy checkpoint uses the original workshop recipes.</p>';
     return;
   }
   if(panel==='workshop'||panel==='garage'){
@@ -427,7 +607,7 @@ function drawPanel(){
       '<button data-v3="process"'+(bench?'':' disabled')+'>Process scrap</button>'+
       (save.gear.includes('toolkit')?'<button data-v3="kit">Use repair kit</button>':'')+
       '<button data-v3="access" data-id="'+(save.access==='team'?'host':'team')+'">'+safe(tr(save.access==='team'?'Team can spend':'Host can spend'))+'</button></div>';
-    const list=Object.entries(recipes).map(([key,recipe])=>'<div class="workshop-row"><div><strong>'+safe(tr(recipe.name))+'</strong><small>'+safe(tr(recipe.detail))+'</small></div>'+
+    const list=progress.chapter>=20||progress.field?nav('Open crafting grid','craft'):Object.entries(recipes).map(([key,recipe])=>'<div class="workshop-row"><div><strong>'+safe(tr(recipe.name))+'</strong><small>'+safe(tr(recipe.detail))+'</small></div>'+
       '<button data-v3="craft" data-id="'+key+'"'+(!bench||progress.chapter<recipe.chapter||save.gear.includes(key as Gear)?' disabled':'')+'>'+
       safe(tr(save.gear.includes(key as Gear)?'Equipped':progress.chapter<recipe.chapter?'Locked':'Craft'))+'<small>'+safe(cost(recipe.cost))+'</small></button></div>').join('');
     let building='';
@@ -442,8 +622,8 @@ function drawPanel(){
         const [x,,z]=onGrid(p);return Math.hypot(x-player.x,z-player.z)<2.1;
       });
       building='<h3>'+safe(tr('Construction grid'))+'</h3><div class="base-grid" style="--tiles:'+width+'">'+cells+'</div>'+
-        '<div class="panel-row"><label class="grow">Module<select id="base-kind">'+Object.entries(modules).map(([key,value])=>'<option value="'+key+'"'+(key===buildKind?' selected':'')+'>'+safe(tr(value.name))+'</option>').join('')+'</select></label>'+
-        '<label>Rotation<select id="base-turn">'+[0,1,2,3].map(turn=>'<option value="'+turn+'"'+(turn===buildTurn?' selected':'')+'>'+turn*90+'°</option>').join('')+'</select></label></div>'+
+        '<div class="settings-grid">'+picker('Module','base-kind',Object.entries(modules).map(([key,value])=>[key,value.name]),buildKind)+
+        picker('Rotation','base-turn',[0,1,2,3].map(turn=>[turn,turn*90+'°']),buildTurn)+'</div>'+
         '<p>'+safe(tr(modules[buildKind].detail))+' · '+safe(cost(modules[buildKind].cost))+'</p>'+
         '<div class="panel-row"><button class="primary" data-v3="place"'+(bench?'':' disabled')+'>Place module</button><button data-v3="remove"'+(bench?'':' disabled')+'>Reclaim tile</button>'+
         '<button data-v3="expand"'+(!bench||save.expanded?' disabled':'')+'>Expand grid</button></div>'+
@@ -456,22 +636,41 @@ function drawPanel(){
     return;
   }
   if(panel==='settings'){
-    content.innerHTML='<div class="settings-pair"><label>Language<select data-pref="language">'+
-      '<option value="id"'+(prefs.language==='id'?' selected':'')+'>Bahasa Indonesia</option><option value="en"'+(prefs.language==='en'?' selected':'')+'>English</option></select></label>'+
-      '<label>Frame rate <output id="fps-current">—</output><select data-pref="fps" aria-label="Frame rate">'+[30,60,0].map(rate=>'<option value="'+rate+'"'+(prefs.fps===rate?' selected':'')+'>'+(rate?rate+' FPS':'Unlimited')+'</option>').join('')+'</select></label></div>'+
-      '<label>Graphics preset<select data-pref="quality">'+choiceList(['Low','Medium','High','Ultra'],prefs.quality)+'</select></label>'+
-      '<label>Camera sensitivity<input type="range" data-pref="sensitivity" min=".35" max="2.2" step=".05" value="'+prefs.sensitivity+'"></label>'+
-      ([['volume','Master volume'],['music','Music'],['effects','Sound effects'],['ambience','Ambience']] as const).map(([key,label])=>'<label>'+label+'<input type="range" data-pref="'+key+'" min="0" max="1" step=".05" value="'+prefs[key]+'"></label>').join('')+
-      ([['subtitles','Cinematic subtitles'],['largeText','Large subtitle text'],['reducedMotion','Reduced camera motion']] as const).map(([key,label])=>'<label><span>'+label+' <input type="checkbox" data-pref="'+key+'" '+(prefs[key]?'checked':'')+'></span></label>').join('')+
-      '<div class="panel-row"><label class="grow">Interact<select data-pref="interact">'+['KeyE','KeyF','Enter'].map(key=>'<option value="'+key+'"'+(prefs.interact===key?' selected':'')+'>'+keyLabel[key]+'</option>').join('')+'</select></label>'+
-      '<label class="grow">Jump<select data-pref="jump">'+['Space','KeyQ','KeyX'].map(key=>'<option value="'+key+'"'+(prefs.jump===key?' selected':'')+'>'+keyLabel[key]+'</option>').join('')+'</select></label></div>'+
-      '<label class="panel-row"><span>Left-handed touch layout <input data-pref="leftHand" type="checkbox" '+(prefs.leftHand?'checked':'')+'></span></label>'+
-      '<div class="panel-row">'+nav('Customize robot','customize')+nav('View controls','help')+'</div>';
+    const tabs=[['graphics','Graphics'],['controls','Controls'],['audio','Audio'],['gameplay','Gameplay'],['online','Multiplayer']];
+    const switchFor=(key:'jumpLeft'|'antialias'|'shadows'|'reflections'|'vegetation'|'particles'|'post'|'haptics'|'minimap'|'rotateMap'|'tutorials'|'leftHand'|'subtitles'|'largeText'|'reducedMotion',name:string)=>toggle(name,key,prefs[key]);
+    const rangeFor=(label:string,key:'sensitivity'|'volume'|'music'|'effects'|'ambience'|'resolution'|'deadzone'|'stickSize'|'actionSize'|'controlOpacity'|'stickLift'|'actionLift'|'controlsInset',min=0,max=1,step=.05)=>slider(label,key,prefs[key],min,max,step);
+    const keyOptions=(keys:string[])=>keys.map(key=>[key,keyLabel[key]] as const);
+    const sections:Record<string,string>={
+      graphics:prefPicker('Graphics preset','quality',values(['Low','Medium','High','Ultra']))+
+        prefPicker('Frame rate','fps',[[30,'30 FPS'],[60,'60 FPS'],[0,'Unlimited']])+
+        rangeFor('Resolution scale','resolution',.5,1.25)+prefPicker('Texture quality','texture',[['auto','Automatic'],['standard','Standard'],['high','High detail']])+
+        switchFor('antialias','Anti-aliasing')+
+        switchFor('shadows','Dynamic shadows')+switchFor('reflections','Environment reflections')+switchFor('vegetation','Animated vegetation')+
+        switchFor('particles','Weather and particles')+switchFor('post','Post-processing')+
+        '<p>Measured frame rate <output id="fps-current">—</output></p>'+
+        (document.fullscreenEnabled?makeButton('Toggle fullscreen','fullscreen')+'<p id="fullscreen-status" role="status"></p>':''),
+      controls:rangeFor('Camera sensitivity','sensitivity',.35,2.2)+rangeFor('Joystick dead zone','deadzone',0,.32,.01)+rangeFor('Joystick size','stickSize',.75,1.25)+
+        rangeFor('Action button size','actionSize',.75,1.25)+rangeFor('Control opacity','controlOpacity',.35,1)+switchFor('leftHand','Left-handed touch layout')+
+        rangeFor('Joystick height','stickLift',0,.7)+rangeFor('Action cluster height','actionLift',0,.55)+rangeFor('Side inset','controlsInset',0,.65)+
+        switchFor('jumpLeft','Jump first in action cluster')+switchFor('haptics','Vibration')+prefPicker('Interact','interact',keyOptions(['KeyE','KeyF','Enter']))+prefPicker('Jump','jump',keyOptions(['Space','KeyQ','KeyX']))+nav('View controls','help'),
+      audio:rangeFor('Master volume','volume')+rangeFor('Music','music')+rangeFor('Sound effects','effects')+rangeFor('Ambience','ambience'),
+      gameplay:prefPicker('Language','language',[['en','English'],['id','Bahasa Indonesia']])+switchFor('subtitles','Cinematic subtitles')+
+        switchFor('largeText','Large subtitle text')+switchFor('reducedMotion','Reduced camera motion')+switchFor('tutorials','Control hints')+
+        switchFor('minimap','Minimap')+switchFor('rotateMap','Rotate minimap'),
+      online:'<label>Server address <input id="settings-server" type="text" inputmode="url" value="'+safe(localStorage.getItem('lu:server')||remoteDefault)+'" spellcheck="false"></label>'+
+        makeButton('Save address','server-save')+makeButton('Check connection','server-check')+nav('Open multiplayer','multiplayer')+'<p id="settings-network-status" role="status"></p>',
+    };
+    content.innerHTML='<nav class="screen-tabs" aria-label="Settings categories">'+tabs.map(([id,name])=>'<button data-settings-tab="'+id+'" aria-pressed="'+(settingsTab===id)+'">'+name+'</button>').join('')+
+      '</nav><div class="settings-grid">'+sections[settingsTab]+'</div>';
     return;
   }
   if(panel==='customize'){
-    content.innerHTML=(progress.workshop?'<p id="workshop-status" role="status">'+safe(tr(workshopMessage))+'</p><div class="panel-row"><button data-v3="finish" data-id="0">Original finish</button><button data-v3="finish" data-id="1">Patina</button><button data-v3="finish" data-id="2">Copper finish</button></div>':'')+'<label>Display color<select data-pref="color">'+choiceList(colors,prefs.color)+'</select></label>'+
-      '<label>Screen expression<select data-pref="expression">'+choiceList(expressions,prefs.expression)+'</select></label>';
+    content.innerHTML='<div class="settings-grid">'+prefPicker('Display color','color',values(colors))+prefPicker('Screen expression','expression',values(expressions))+'</div>'+
+      (progress.workshop?'<p id="workshop-status" role="status">'+safe(tr(workshopMessage))+'</p><div class="panel-row"><button data-v3="finish" data-id="0">Original finish</button><button data-v3="finish" data-id="1">Patina</button><button data-v3="finish" data-id="2">Copper finish</button></div>':'');
+    return;
+  }
+  if(panel==='credits'){
+    content.innerHTML='<p>Little Units · V5</p><p>Original robot model supplied for Little Units. The soundtrack, game scenes and interface were created for this project.</p><p>Surface materials and HDR lighting by Poly Haven under CC0. Typography uses Barlow Condensed, IBM Plex Mono and Inter.</p><p>Built with Three.js, Rapier and Colyseus.</p>';
     return;
   }
   if(panel==='help'){
@@ -494,7 +693,7 @@ function drawPanel(){
     const scores=Object.entries(progress.records);
     content.innerHTML='<div class="metrics"><div class="metric">'+progress.scrap+' SCRAP</div><div class="metric">'+progress.upgrades+'/3 UPGRADES</div></div>'+
       '<p><strong>Magnet</strong> moves metal cores and weights. <strong>Pulse</strong> powers circuits. Fabricators and repair terminals spend scrap.</p>'+(player.cargo?'<p>Carrying a spare battery.</p>':'')+''+
-      '<div class="panel-row">'+nav('Customize robot','customize')+'</div><strong>Race times</strong>'+
+      '<div class="panel-row">'+nav('Customize robot','customize')+(progress.workshop?nav('Crafting','craft'):'')+'</div><strong>Race times</strong>'+
       (scores.length?'<ul>'+scores.map(([key,time])=>'<li>'+safe((allStations().find(site=>key.startsWith(site.id+'-'))?.label??'Circuit')+' / '+key.split('-').at(-1))+' · '+time!.toFixed(2)+' s</li>').join('')+'</ul>':'<p>Find a race flag to set a time.</p>');
     return;
   }
@@ -505,8 +704,10 @@ function drawPanel(){
 }
 function openPanel(name:string){
   if(!panel) beforePanel=document.activeElement instanceof HTMLElement?document.activeElement:null;
-  if(name==='map') mapRegion=displayedRegions.indexOf(chapters[locationChapter(progress)].region);
+  if(name==='craft'&&panel!==name){craft.reset(atBench(progress,player,locationChapter(progress))?3:2);workshopMessage='';}
+  if(name==='map'){Object.assign(mapCamera,{x:0,z:0,zoom:1});mapRegion=displayedRegions.indexOf(chapters[locationChapter(progress)].region);}
   panel=name;
+  el('overlay').dataset.screen=name;
   input.clear();renderPanel();hide('overlay',false);
   (el('close').hidden?el('panel-content').querySelector('button'):el('close'))?.focus();
   if(!title) hud();
@@ -531,7 +732,15 @@ function setRoom(active:Room|NearbyRoom,address:string,generation:number){
   multiplayer=true;
   awaitedFrame=true;
   if(!(active instanceof NearbyRoom)) sessionStorage.setItem('lu:rejoin',JSON.stringify({token:active.reconnectionToken,address}));
+  latency=undefined;pingNext=0;canConfigureRoom=active instanceof NearbyRoom&&active.sessionId==='host';
+  active.onMessage('pong',(number:number)=>{
+    if(room===active&&number===pingSerial){
+      latency=Math.round(performance.now()-pingSent);
+      if(panel==='lobby')renderPanel();
+    }
+  });
   active.onMessage('expedition',(key:string)=>{
+    canConfigureRoom=true;
     if(typeof key==='string'&&/^[0-9a-f]{48}$/.test(key)) localStorage.setItem('lu:expedition:'+address,key);
   });
   let nearbySaved='';
@@ -540,8 +749,10 @@ function setRoom(active:Room|NearbyRoom,address:string,generation:number){
     const own=frame.players[active.sessionId];
     if(!own) return;
     const oldChapter=locationChapter(progress), oldEnding=progress.ending;
+    const previousStock=JSON.stringify(progress.workshop?.stock??{});
     const previousWorkshop=JSON.stringify(progress.workshop?.bag)+JSON.stringify(progress.workshop?.pieces)+JSON.stringify(progress.workshop?.gear)+progress.workshop?.expanded+progress.workshop?.access+progress.workshop?.stored+progress.workshop?.paint+progress.workshop?.finish;
     progress=frame.progress;
+    if(panel==='craft'&&previousStock!==JSON.stringify(progress.workshop?.stock??{}))renderPanel();
     if((panel==='workshop'||panel==='garage'||panel==='customize')&&previousWorkshop!==JSON.stringify(progress.workshop?.bag)+JSON.stringify(progress.workshop?.pieces)+JSON.stringify(progress.workshop?.gear)+progress.workshop?.expanded+progress.workshop?.access+progress.workshop?.stored+progress.workshop?.paint+progress.workshop?.finish)renderPanel();
     if(active instanceof NearbyRoom&&active.sessionId==='host') {
       const snapshot=JSON.stringify(loadProgress(progress));
@@ -551,6 +762,9 @@ function setRoom(active:Room|NearbyRoom,address:string,generation:number){
       }
     }
     others=new Map(Object.entries(frame.players).filter(([id])=>id!==active.sessionId));
+    const signature=JSON.stringify(Object.values(frame.players).map(({color,ready,online})=>[color,ready,online]))+progress.workshop?.access;
+    if(panel==='lobby'&&signature!==lobbySignature)queueMicrotask(()=>{if(panel==='lobby')renderPanel();});
+    lobbySignature=signature;
     worldTime=frame.time;
     networkFrameAt=performance.now();
     if(title||awaitedFrame||oldChapter!==locationChapter(progress)) {
@@ -573,7 +787,7 @@ function setRoom(active:Room|NearbyRoom,address:string,generation:number){
     if(!oldEnding&&progress.ending&&!film()) openPanel('ending');
     hud();
   });
-  active.onMessage('notice',(message:{text:string})=>{if(room===active)notify(message.text);});
+  active.onMessage('notice',(message:{text:string})=>{if(room===active){notify(message.text);if(panel==='craft')renderPanel();}});
   active.onLeave(code=>{
     if(room!==active||generation!==rejoinGeneration) return;
     room=null;
@@ -656,7 +870,7 @@ async function connect(kind:'host'|'join'|'resume-room'|'reconnect'){
     const client=new Client(address);
     const joined=kind==='join'?await client.joinById(el<HTMLInputElement>('room-code').value.trim()):
       kind==='reconnect'?await client.reconnect(token):
-        await client.create('expedition',kind==='resume-room'?{resumeKey:localStorage.getItem('lu:expedition:'+address)}:{});
+        await client.create('expedition',kind==='resume-room'?{resumeKey:localStorage.getItem('lu:expedition:'+address)}:{difficulty:roomDifficulty});
     localStorage.setItem('lu:server',address);
     setRoom(joined,address,generation);
     connectionStatus('Room '+joined.roomId+' ready.');
@@ -667,6 +881,25 @@ async function connect(kind:'host'|'join'|'resume-room'|'reconnect'){
 document.addEventListener('click',event=>{
   const target=(event.target as Element).closest<HTMLButtonElement>('button');
   if(!target||target.disabled)return;
+  if(target.dataset.hotbar!==undefined){equipped=Number(target.dataset.hotbar);renderHotbar();return;}
+  if(target.dataset.ingredient){const id=target.dataset.ingredient as import('../shared/crafting.js').Item;craft.selected=craft.selected===id?undefined:id;renderPanel();return;}
+  if(target.dataset.craftCell!==undefined){craft.place(Number(target.dataset.craftCell));renderPanel();return;}
+  if(target.dataset.recipe){craft.reset(Number(target.dataset.gridSize));craft.choose(target.dataset.recipe);renderPanel();return;}
+  if(target.dataset.craftStorage&&craft.selected){perform({kind:target.dataset.craftStorage,id:target.dataset.crate!,choice:craft.selected+','+craft.stackLimit});return;}
+  if(target.dataset.craftAction){
+    const action=target.dataset.craftAction;
+    if(action==='one'||action==='max'){perform({kind:'craft-grid',id:action+'-'+craft.size,choice:craft.encoded});return;}
+    if(action==='fill'&&progress.workshop)craft.fill(progress.workshop,progress.field?.mode==='creative');
+    else if(action==='book')craft.book=!craft.book;
+    else craft.reset(action==='bench'?3:action==='personal'?2:craft.size);
+    renderPanel();return;
+  }
+  if(target.dataset.worldAction){void worldAction(target.dataset.worldAction,target.dataset.worldId);return;}
+  if(target.dataset.mapScale){adjustMap(target.dataset.mapScale);return;}
+  if(target.dataset.mapFilter!==undefined){mapFilter=target.dataset.mapFilter as Filter;renderPanel();redrawMap();return;}
+  if(target.dataset.settingsTab){settingsTab=target.dataset.settingsTab;renderPanel();return;}
+  const control=target.dataset.toggle as 'jumpLeft'|'antialias'|'shadows'|'reflections'|'vegetation'|'particles'|'post'|'haptics'|'minimap'|'rotateMap'|'tutorials'|'leftHand'|'subtitles'|'largeText'|'reducedMotion'|undefined;
+  if(control){applyPrefs(control,!prefs[control]);target.setAttribute('aria-checked',String(prefs[control]));return;}
   if(target.dataset.link==='wifi'||target.dataset.link==='bluetooth'||target.dataset.link==='online'){
     if(connecting)return;
     nearbyMode=target.dataset.link;coopMessage='';renderPanel();return;
@@ -684,26 +917,52 @@ document.addEventListener('click',event=>{
   }
   if(target.dataset.saveSlot!==undefined&&title){
     const selected=soloSlots.find(id=>id===target.dataset.saveSlot);
-    if(selected){slot=selected;save=saves.get(slot)??null;button('continue').disabled=!save;renderPanel();}
+    if(selected){slot=selected;save=saves.get(slot)??null;renderPanel();}
     return;
   }
   if(target.dataset.replay!==undefined&&!multiplayer){
     const source=title?save:progress;
     const edition=source&&restartStory(source,Number(target.dataset.replay));
-    if(edition){replay={chapter:edition.chapter,elapsed:0};start(edition);}
+    if(edition){replay={chapter:edition.chapter,elapsed:0};start(edition,activeWorld);}
     return;
   }
   if(target.dataset.track!==undefined){trackedStation=target.dataset.track;closePanel();return;}
-  if(target.dataset.map!==undefined){mapRegion=Number(target.dataset.map);renderPanel();return;}
+  if(target.dataset.map!==undefined){mapRegion=Number(target.dataset.map);Object.assign(mapCamera,{x:0,z:0,zoom:1});renderPanel();return;}
   const panelName=target.dataset.panel;
   if(panelName){audioOn(prefs.volume,prefs.music,prefs.effects,prefs.ambience);cue('select');openPanel(panelName);return;}
   const name=target.dataset.action;
   if(!name)return;
-  if(name==='play'){if(save)openPanel('story');else start(newProgress());return;}
+  if(name==='play'){if(worlds.has(lastWorld))openPanel('worlds');else if(save)openPanel('story');else start(newProgress());return;}
+  if(name==='fullscreen'){
+    void (document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()).catch(()=>{const status=el('fullscreen-status');if(status)status.textContent=tr('Fullscreen is unavailable.');});
+    return;
+  }
+  if(name==='server-save'||name==='server-check'){
+    const status=el('settings-network-status'),address=el<HTMLInputElement>('settings-server').value.trim().replace(/\/$/,'');
+    let uri:URL;
+    try {uri=new URL(address);if(!['https:','http:','ws:','wss:'].includes(uri.protocol))throw new Error();}
+    catch {status.textContent=tr('Enter a valid server address.');return;}
+    if(name==='server-save'){localStorage.setItem('lu:server',address);status.textContent=tr('Server address saved.');return;}
+    uri.protocol=uri.protocol==='ws:'?'http:':uri.protocol==='wss:'?'https:':uri.protocol;
+    uri.pathname='/health';uri.search='';
+    const now=performance.now();
+    status.textContent=tr('Checking connection…');
+    void fetch(uri,{signal:AbortSignal.timeout(5000),cache:'no-store'}).then(async response=>{
+      if(!response.ok || (await response.json()).status!=='ok')throw new Error();
+      status.textContent=tr('Server reachable')+' · '+Math.round(performance.now()-now)+' ms';
+    }).catch(()=>{status.textContent=tr('Could not reach the server health endpoint.');});
+    return;
+  }
+  if(name==='world-create'||name==='world-delete-confirm'||name==='world-rename-confirm'){void worldAction(name,selectedWorld);return;}
+  if(name==='clear-waypoint'){
+    const current=locationChapter(progress);
+    waypoints.delete(chapters[current].region===displayedRegions[mapRegion]?current:travelChapters(progress.chapter)[mapRegion]);
+    redrawMap();return;
+  }
   if(name==='restart'){openPanel('overwrite');return;}
   if(name==='plus'){
     const source=title?save:progress, next=source&&restartStory(source);
-    if(next){replay=null;start(next);void persist();}
+    if(next){replay=null;start(next,activeWorld);void persist();}
     return;
   }
   if(name==='film-pause'||name==='film-skip'||name==='film-replay'){
@@ -711,9 +970,11 @@ document.addEventListener('click',event=>{
     perform({kind:'scene',id:name==='film-pause'?(film()?.pausedAt===undefined?'pause':'resume'):name.slice(5)});
     return;
   }
-  if(name==='continue'&&save){start(save);return;}
+  if(name==='continue'){const world=target.id==='continue'?worlds.get(lastWorld):undefined;if(world)start(world.progress,world);else if(save)start(save);return;}
   if(name==='new-solo'||name==='new-v3'){start(newProgress(name==='new-v3'?3:4));void persist();return;}
+  if(name==='ready'){room?.send('ready',!player.ready);return;}
   if(name==='interact'){interact();return;}
+  if(name==='equipment'){useEquipment();return;}
   if(name==='photo'){photoMode(true);return;}
   if(name==='photo-exit'){photoMode(false);return;}
   if(name==='photo-save'){view.capture();return;}
@@ -727,6 +988,7 @@ document.addEventListener('click',event=>{
   if(name==='title'){toTitle();return;}
   if(name==='save'){void persist(true).then(()=>text('pause-status',saveReadable?'Checkpoint saved.':saveStatus));return;}
   if(name==='reload'){
+    if(activeWorld){start(activeWorld.progress,activeWorld);return;}
     void readSave(slot).then(value=>value?start(value):text('pause-status','No checkpoint yet.')).catch(()=>text('pause-status','Could not read the checkpoint.'));
     return;
   }
@@ -748,15 +1010,28 @@ document.addEventListener('click',event=>{
 });
 el('panel-content').addEventListener('input',event=>{
   const target=event.target as HTMLInputElement|HTMLSelectElement;
+  if(target.id==='craft-split'){craft.stackLimit=Math.max(1,Math.min(64,parseInt(target.value,10)||1));return;}
+  if(target.id==='world-import'){
+    const file=(target as HTMLInputElement).files?.[0];
+    if(file)void importWorldFile(file);
+    return;
+  }
+  if(target.id==='world-name'&&panel==='world-new')draft.name=target.value;
+  if(target.id==='world-mode'){draft.mode=target.value as WorldMode;renderPanel();return;}
+  if(target.id==='world-region'){draft.region=Number(target.value);return;}
+  if(target.id==='world-difficulty'){draft.difficulty=target.value as Difficulty;return;}
+  if(target.id==='room-difficulty'){roomDifficulty=target.value as Difficulty;return;}
+  if(target.id==='world-inventory'){draft.inventory=target.value;return;}
   if(target.id==='base-kind'&&Object.hasOwn(modules,target.value)){buildKind=target.value as Module;renderPanel();return;}
   if(target.id==='base-turn'){buildTurn=Number(target.value);return;}
   switch(target.dataset.pref) {
     case 'fps':applyPrefs('fps',target.value==='60'?60:target.value==='0'?0:30);window.LittleUnitsNearby?.frameRate(prefs.fps);break;
     case 'language':applyPrefs('language',target.value==='id'?'id':'en');refreshLanguage();renderPanel();break;
     case 'quality':applyPrefs('quality',Number(target.value));break;
+    case 'texture':applyPrefs('texture',target.value==='standard'||target.value==='high'?target.value:'auto');break;
     case 'volume':case 'music':case 'effects':case 'ambience':applyPrefs(target.dataset.pref,Number(target.value));break;
     case 'subtitles':case 'largeText':case 'reducedMotion':applyPrefs(target.dataset.pref,(target as HTMLInputElement).checked);break;
-    case 'sensitivity':applyPrefs('sensitivity',Number(target.value));break;
+    case 'sensitivity':case 'resolution':case 'deadzone':case 'stickSize':case 'actionSize':case 'controlOpacity':case 'stickLift':case 'actionLift':case 'controlsInset':applyPrefs(target.dataset.pref,Number(target.value));break;
     case 'color':applyPrefs('color',Number(target.value));break;
     case 'expression':applyPrefs('expression',Number(target.value));break;
     case 'leftHand':applyPrefs('leftHand',(target as HTMLInputElement).checked);break;
@@ -771,13 +1046,120 @@ el('overlay').addEventListener('keydown',event=>{
   if(event.shiftKey&&document.activeElement===elements[0]){event.preventDefault();elements.at(-1)?.focus();}
   else if(!event.shiftKey&&document.activeElement===elements.at(-1)){event.preventDefault();elements[0]?.focus();}
 });
+function adjustMap(action:string){
+  if(action==='reset')Object.assign(mapCamera,{x:0,z:0,zoom:1});
+  else mapCamera.zoom=Math.max(1,Math.min(4,mapCamera.zoom*(action==='in'?1.3:1/1.3)));
+  redrawMap();
+}
+const mapInput=el('panel-content');
+mapInput.addEventListener('dragstart',event=>{
+  const ingredient=(event.target as HTMLElement).closest<HTMLElement>('[data-ingredient]');
+  if(ingredient&&!ingredient.hasAttribute('disabled'))event.dataTransfer?.setData('text/plain',ingredient.dataset.ingredient!);
+});
+mapInput.addEventListener('dragover',event=>{if((event.target as HTMLElement).closest('[data-craft-cell]'))event.preventDefault();});
+mapInput.addEventListener('drop',event=>{
+  const cell=(event.target as HTMLElement).closest<HTMLElement>('[data-craft-cell]'),id=event.dataTransfer?.getData('text/plain');
+  if(!cell||!id||!['a','f','c','w','g','b','e','r','p'].includes(id))return;
+  event.preventDefault();craft.place(Number(cell.dataset.craftCell),id as import('../shared/crafting.js').Item);renderPanel();
+});
+mapInput.addEventListener('pointerdown',event=>{
+  const svg=(event.target as Element).closest<SVGSVGElement>('#survey-plan');
+  if(!svg||event.button!==0)return;
+  svg.setPointerCapture(event.pointerId);
+  mapDrag={id:event.pointerId,x:event.clientX,y:event.clientY,changed:false};
+});
+mapInput.addEventListener('pointermove',event=>{
+  if(!mapDrag||mapDrag.id!==event.pointerId)return;
+  const svg=el<HTMLElement>('survey-plan'),scale=40/(mapCamera.zoom*Math.max(1,svg.clientWidth));
+  const dx=event.clientX-mapDrag.x,dz=event.clientY-mapDrag.y;
+  if(!mapDrag.changed&&Math.hypot(dx,dz)<5)return;
+  mapDrag.changed=true;
+  mapCamera.x=Math.max(-19,Math.min(19,mapCamera.x-dx*scale));
+  mapCamera.z=Math.max(-15,Math.min(15,mapCamera.z-dz*scale));
+  mapDrag.x=event.clientX;mapDrag.y=event.clientY;redrawMap();
+});
+mapInput.addEventListener('pointerup',event=>{
+  if(!mapDrag||mapDrag.id!==event.pointerId)return;
+  if(!mapDrag.changed){
+    const svg=document.getElementById('survey-plan') as unknown as SVGSVGElement;
+    const matrix=svg.getScreenCTM();
+    if(matrix){
+      const point=new DOMPoint(event.clientX,event.clientY).matrixTransform(matrix.inverse());
+      if(Math.abs(point.x)<18.6&&Math.abs(point.y)<15.2){
+        const current=locationChapter(progress);
+        const chapter=chapters[current].region===displayedRegions[mapRegion]?current:travelChapters(progress.chapter)[mapRegion];
+        waypoints.set(chapter,[point.x,point.y]);redrawMap();
+      }
+    }
+  }
+  mapDrag=undefined;
+});
+mapInput.addEventListener('pointercancel',()=>{mapDrag=undefined;});
+mapInput.addEventListener('wheel',event=>{if((event.target as Element).closest('#survey-plan')){event.preventDefault();adjustMap(event.deltaY<0?'in':'out');}},{passive:false});
+window.addEventListener('little-units-export',event=>{
+  worldNotice=(event as CustomEvent<string>).detail==='saved'?'World exported.':'Could not export this world.';
+  if(panel==='worlds')renderPanel();
+});
+async function importWorldFile(file:File){
+  if(worldBusy)return;
+  worldBusy=true;
+  try{
+    if(file.size>512_000)throw new Error('Save file is too large.');
+    const world=importWorld(await file.text());
+    await writeWorld(world);worlds.set(world.id,world);worldNotice='World imported.';
+  }catch(error){worldNotice=error instanceof Error?error.message:'Could not import this world.';}
+  finally{worldBusy=false;if(panel==='worlds')renderPanel();}
+}
+async function worldAction(action:string,id?:string){
+  if(worldBusy)return;
+  const world=id?worlds.get(id):undefined;
+  worldNotice='';
+  if(!ready)return;
+  if(action==='open'&&world){start(world.progress,world);return;}
+  if((action==='rename'||action==='delete')&&world){selectedWorld=world.id;openPanel('world-'+action);return;}
+  if(action==='export'&&world){
+    const name='little-units-'+world.id.slice(0,8)+'.json',json=JSON.stringify({format:'little-units-world-v1',world});
+    if(window.LittleUnitsFiles){window.LittleUnitsFiles.exportWorld(name,json);return;}
+    const url=URL.createObjectURL(new Blob([json],{type:'application/json'}));
+    const link=document.createElement('a');link.href=url;link.download=name;link.click();
+    setTimeout(()=>URL.revokeObjectURL(url),1500);return;
+  }
+  worldBusy=true;
+  try{
+    if(action==='world-create'){
+      const created=makeWorld(draft.name,draft.mode,draft.difficulty,draft.region,draft.inventory);
+      await writeWorld(created);worlds.set(created.id,created);draft.name='';start(created.progress,created);return;
+    }
+    if(action==='duplicate'&&world){
+      const copy=copyWorld(world);await writeWorld(copy);worlds.set(copy.id,copy);worldNotice='World duplicated.';
+    }
+    if(action==='world-rename-confirm'&&world){
+      const name=worldName(el<HTMLInputElement>('world-name').value);
+      if(!name)throw new Error('Enter a world name.');
+      const next={...world,name};await writeWorld(next);worlds.set(world.id,next);openPanel('worlds');
+    }
+    if(action==='world-delete-confirm'&&world){
+      await deleteWorld(world.id);worlds.delete(world.id);
+      if(lastWorld===world.id){lastWorld='';localStorage.removeItem('lu:last-world');button('continue').disabled=!save&&!worlds.has(lastWorld);}
+      openPanel('worlds');
+    }
+  }catch(error){worldNotice=error instanceof Error?error.message:'Could not save the world.';}
+  finally{worldBusy=false;if(panel.startsWith('world'))renderPanel();}
+}
 function frame(now:number){
   requestAnimationFrame(frame);
   if(document.hidden){lastTime=now;renderClock.reset();return;}
-  const dt=Math.min(.25,(now-(lastTime||now-16.6))/1000);
+  const elapsed=(now-(lastTime||now-16.6))/1000;
+  const dt=Math.min(.25,elapsed);
   lastTime=now;
   if(!ready)return;
+  if(room&&now>=pingNext){pingNext=now+3500;pingSent=now;room.send('ping',++pingSerial);}
   const playing=!title&&!panel&&!photo;
+  if(playing&&activeWorld&&!replay){
+    const lived=Math.min(elapsed,5);
+    worldSeconds+=lived;worldAutosave+=lived;
+    if(worldAutosave>=20){worldAutosave=0;void persist();}
+  }
   if(!playing||film())pendingJump=false;
   if(!title&&(playing||multiplayer)){
     const current:Drive=playing&&!film()?input.read():neutral;
@@ -809,8 +1191,8 @@ function frame(now:number){
   }
   const draw=renderClock.take(now,prefs.fps);
   if(draw===null)return;
-  if(!title) hud();
-  if(panel==='settings') text('fps-current',renderClock.actual?renderClock.actual+' FPS':'—');
+  if(!title){hud();surveyFrame(draw);}
+  if(panel==='settings'&&settingsTab==='graphics') text('fps-current',renderClock.actual?renderClock.actual+' FPS':'—');
   {
     const region=title?'workshop':chapters[locationChapter(progress)].region;
     const camera=view.camera.position;
@@ -818,15 +1200,16 @@ function frame(now:number){
     audioFrame(draw,player,region,!!film(),title||!!panel||film()?.pausedAt!==undefined,others.values(),
       [camera.x,camera.y,camera.z],[direction.x,direction.y,direction.z],region==='garden'&&climate(locationChapter(progress),worldTime,region).weather==='rain');
   }
-  view.render(draw,title?now/1000:worldTime+(multiplayer?Math.min(.11,Math.max(0,now-networkFrameAt)/1000):0),progress,player,others,input.radius,input.rotation,input.pitch,title,prefs.fps,trackedStation,prefs.reducedMotion);
+  view.render(draw,title?now/1000:worldTime+(multiplayer?Math.min(.11,Math.max(0,now-networkFrameAt)/1000):0),progress,player,others,input.radius,input.rotation,input.pitch,title,prefs.fps,trackedStation,prefs.reducedMotion,waypoints.get(locationChapter(progress)),panel==='customize');
 }
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&ready&&!title&&activeWorld)void persist();});
 async function boot(){
   document.body.classList.toggle('left-hand',prefs.leftHand);
   refreshLanguage();
   document.body.classList.toggle('large-subtitles',prefs.largeText);
   window.LittleUnitsNearby?.frameRate(prefs.fps);
   try {
-    const results=await Promise.allSettled([loadRobot(),initPhysics(),Promise.all(soloSlots.map(async id=>[id,await readSave(id)] as const))]);
+    const results=await Promise.allSettled([loadRobot(),initPhysics(),Promise.all(soloSlots.map(async id=>[id,await readSave(id)] as const)),readWorlds()]);
     if(results[0].status==='rejected')throw results[0].reason;
     if(results[1].status==='rejected')throw results[1].reason;
     if(results[2].status==='fulfilled'){
@@ -834,11 +1217,16 @@ async function boot(){
       save=saves.get(slot)??null;
     }
     else {saveReadable=false;saveStatus='Local storage is unavailable.';}
+    if(results[3].status==='fulfilled')for(const world of results[3].value)worlds.set(world.id,world);
+    try{lastWorld=localStorage.getItem('lu:last-world')??'';}catch{ /* Local storage is optional. */ }
     physics=new Physics();
     view=new View(el<HTMLCanvasElement>('world'),prefs.quality);
+    view.configure(prefs);
+    player.color=prefs.color;player.expression=prefs.expression;
+    applyControlStyle();
     ready=true;
     button('play').disabled=false;
-    button('continue').disabled=!save;
+    button('continue').disabled=!save&&!worlds.has(lastWorld);
     if(saveStatus) text('boot',saveStatus);else hide('boot',true);
     requestAnimationFrame(frame);
     const invited=new URLSearchParams(location.search).get('room');

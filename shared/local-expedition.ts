@@ -39,6 +39,7 @@ export class LocalExpedition {
   handle(id:string,type:string,data:unknown,notice:(text:string,others:boolean)=>void){
     const member=this.members.get(id);
     if(!member)return;
+    if(type==='ready'){if(typeof data==='boolean')member.player.ready=data;return;}
     if(type==='input'){
       member.drive=cleanDrive(data);
       member.jump ||= member.drive.jump;

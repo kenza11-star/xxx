@@ -62,6 +62,10 @@ public final class Nearby {
         this.web = web;
     }
 
+    @JavascriptInterface public boolean bluetoothSupported() {
+        return activity.getPackageManager().hasSystemFeature("android.hardware.bluetooth");
+    }
+
     @JavascriptInterface public void host(int ticket, String mode) {
         start(ticket, mode, () -> {
             if ("wifi".equals(mode)) hostWifi(ticket);

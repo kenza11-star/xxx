@@ -1,3 +1,7 @@
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { FXAAShader } from 'three/addons/shaders/FXAAShader.js';
+import { freeField } from '../shared/world-mode.js';
+import type { Prefs } from './storage.js';
 import { activeScene, filmActors, guardian, guardianGoals, isStory, optionalStations, sceneElapsed, storyStart } from '../shared/story.js';
 import { filmCamera } from './cinematics.js';
 import { BokehPass } from 'three/addons/postprocessing/BokehPass.js';
@@ -29,6 +33,7 @@ export class View {
   private fill=new T.DirectionalLight(0x8dbecf,1.2);
   private hemisphere=new T.HemisphereLight(0xe5e7d8,0x666451,2);
   private composer:EffectComposer|null=null;
+  private aaPass:ShaderPass|null=null;
   private bloom:UnrealBloomPass|null=null;
   private output:OutputPass|null=null;
   private depth:BokehPass|null=null;
@@ -47,6 +52,28 @@ export class View {
   private region:RegionId|null=null;
   private chapter=-1;
   private quality=1;
+  private resolution=1;
+  private post=true;
+  private antialias=false;
+  private texture:'auto'|'standard'|'high'='auto';
+  private vegetation=true;
+  private particles=true;
+  private shadows=true;
+  private reflections=true;
+  private dprCeiling(){return Math.max(.3,Math.min(devicePixelRatio,fullDpr[this.quality])*this.resolution);}
+  configure(prefs:Prefs){
+    const refresh=this.quality!==prefs.quality||this.post!==prefs.post||this.shadows!==prefs.shadows||this.antialias!==prefs.antialias||this.texture!==prefs.texture;
+    const resize=this.resolution!==prefs.resolution;
+    this.resolution=prefs.resolution;this.post=prefs.post;this.shadows=prefs.shadows;this.antialias=prefs.antialias;this.texture=prefs.texture;
+    this.particles=prefs.particles;this.vegetation=prefs.vegetation;this.reflections=prefs.reflections;
+    this.scene.environment=this.reflections?this.env:null;
+    if(refresh)this.setQuality(prefs.quality);
+    else if(resize){
+      this.currentDpr=this.dprCeiling();
+      this.renderer.setPixelRatio(this.currentDpr);this.composer?.setPixelRatio(this.currentDpr);
+      this.resize();
+    }
+  }
   private currentDpr=1;
   private fps=60;
   private samples=0;
@@ -66,6 +93,7 @@ export class View {
   private football=new T.Mesh(new T.SphereGeometry(.23,14,10),new T.MeshStandardMaterial({color:0xf2d1a1,roughness:.65}));
   private baseLuminosity=3.7;
   private photoPending=false;
+  private thumbnailPending?: (data:string)=>void;
   private activeSceneChapter=-1;
   private active=new Set<string>();
   private empty=new Set<string>();
@@ -99,7 +127,7 @@ export class View {
     new HDRLoader().load('/assets/studio.hdr',texture=>{
       const generator=new T.PMREMGenerator(this.renderer);
       this.env=generator.fromEquirectangular(texture).texture;
-      this.scene.environment=this.env;
+      this.scene.environment=this.reflections?this.env:null;
       this.scene.environmentIntensity=.66;
       generator.dispose();texture.dispose();
     });
@@ -112,27 +140,32 @@ export class View {
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w,h,false);
     this.composer?.setSize(w,h);
+    if(this.aaPass)this.aaPass.uniforms.resolution.value.set(1/(w*this.currentDpr),1/(h*this.currentDpr));
   }
   setQuality(quality:number) {
     this.quality=quality;
-    this.currentDpr=Math.min(devicePixelRatio,fullDpr[quality]);
+    this.currentDpr=this.dprCeiling();
     this.renderer.setPixelRatio(this.currentDpr);
-    this.renderer.shadowMap.enabled=quality>0;
-    this.key.castShadow=quality>0;
+    this.renderer.shadowMap.enabled=quality>0&&this.shadows;
+    this.key.castShadow=quality>0&&this.shadows;
     this.key.shadow.map?.dispose();this.key.shadow.map=null;
     this.key.shadow.mapSize.setScalar(quality>=2?2048:1024);
     this.composer?.dispose();this.composer=null;
     this.bloom?.dispose();this.bloom=null;
     this.output?.dispose();this.output=null;
+    this.aaPass?.dispose();this.aaPass=null;
     this.depth?.dispose();this.depth=null;
-    if(quality===3) {
+    if((quality===3&&this.post)||this.antialias){
       this.composer=new EffectComposer(this.renderer);
       this.composer.addPass(new RenderPass(this.scene,this.camera));
-      this.bloom=new UnrealBloomPass(new T.Vector2(innerWidth,innerHeight),.21,.28,1.25);
-      this.output=new OutputPass();
-      this.depth=new BokehPass(this.scene,this.camera,{focus:4,aperture:.0045,maxblur:.006});
-      this.depth.enabled=false;
-      this.composer.addPass(this.depth);this.composer.addPass(this.bloom);this.composer.addPass(this.output);
+      if(quality===3&&this.post){
+        this.bloom=new UnrealBloomPass(new T.Vector2(innerWidth,innerHeight),.21,.28,1.25);
+        this.depth=new BokehPass(this.scene,this.camera,{focus:4,aperture:.0045,maxblur:.006});
+        this.depth.enabled=false;
+        this.composer.addPass(this.depth);this.composer.addPass(this.bloom);
+      }
+      this.output=new OutputPass();this.composer.addPass(this.output);
+      if(this.antialias){this.aaPass=new ShaderPass(FXAAShader);this.composer.addPass(this.aaPass);}
     }
     this.region=null;
     this.resize();
@@ -145,7 +178,7 @@ export class View {
       if(this.piece) dropScenery(this.piece.stage);
       this.activeSceneChapter=chapter;
       this.labOpen=false;
-      this.piece=makeScenery(regionId,this.quality,chapter);
+      this.piece=makeScenery(regionId,this.quality,chapter,this.texture==='high'||this.texture==='auto'&&this.quality>=2);
       this.scene.add(this.piece.stage);
       this.scene.background=new T.Color(region.fog).lerp(new T.Color(region.tint),.12);
       this.scene.fog=new T.FogExp2(region.fog,regionId==='garden'?.049:.037);
@@ -220,6 +253,7 @@ export class View {
     }
   }
   capture(){this.photoPending=true;}
+  thumbnail(callback:(data:string)=>void){this.thumbnailPending=callback;}
   private groundOffsets(player:Player):readonly number[] {
     if(!player.grounded||player.vehicle)return [0,0];
     const cos=Math.cos(player.yaw),sin=Math.sin(player.yaw);
@@ -230,7 +264,7 @@ export class View {
       return T.MathUtils.clamp(top-player.y,-.13,.13);
     });
   }
-  render(dt:number,time:number,progress:Progress,player:Player,others:Map<string,Player>,radius:number,rotation:number,pitch:number,title:boolean,frameLimit:number,trackedStation='',reducedMotion=false) {
+  render(dt:number,time:number,progress:Progress,player:Player,others:Map<string,Player>,radius:number,rotation:number,pitch:number,title:boolean,frameLimit:number,trackedStation='',reducedMotion=false,waypoint?:readonly [number,number],customize=false) {
     const chapter=title?0:locationChapter(progress);
     this.load(chapter,title);
     const film=!title?activeScene(progress.story,chapter,time):undefined;
@@ -262,7 +296,10 @@ export class View {
       this.sharedCell.position.lerp(center,1-Math.exp(-dt*16));
       this.sharedCell.rotation.y=Math.atan2(b.x-a.x,b.z-a.z);
     }
-    if(title) this.menuPlayer.yaw=.20+Math.sin(time*.47)*.16;
+    if(title){
+      this.menuPlayer.yaw=.20+Math.sin(time*.47)*(customize?.26:.16);
+      this.menuPlayer.color=player.color;this.menuPlayer.expression=player.expression;
+    }
     const cue=filmActor?.p??(!title?stationPosition(progress,goal(progress),time,units):undefined);
     const targetAim=cue&&(film||hero.actionTime>0||hero.grounded&&Math.hypot(cue[0]-hero.x,cue[2]-hero.z)<4.2)?cue:undefined;
     this.leader.update(hero,dt,false,title,targetAim?Math.atan2(targetAim[0]-hero.x,targetAim[2]-hero.z):undefined,this.groundOffsets(hero),carriers.length===2&&hero.cargo,hero.finish??progress.workshop?.finish,progress.workshop?.paint,progress.workshop?.gear.includes('scanner'));
@@ -287,7 +324,8 @@ export class View {
       this.lastActive=progress.activated;
       this.active=new Set(progress.activated);
     }
-    this.piece?.animate(time,title?this.empty:this.active);
+    this.dust.visible=this.particles&&this.region!=='garden';
+    this.piece?.animate(time,title?this.empty:this.active,this.vegetation,this.particles);
     let npcIndex=0;
     for(const {obj,site} of [...this.stations.values(),...this.dynamic.values()]){
       const [x,y,z]=!title?stationPosition(progress,site.id,time,units)??site.p:site.p;
@@ -319,9 +357,9 @@ export class View {
       }
     }
     const markerSite=trackedStation||goal(progress);
-    const target=stationPosition(progress,markerSite,time,units);
-    this.stationPin.visible=!title&&!film&&(!progress.ending||Boolean(trackedStation))&&Boolean(target);
-    this.stationPin.material.color.setHex(trackedStation?0x99d5c1:0xffd39a);
+    const target=waypoint?[waypoint[0],0,waypoint[1]] as const:stationPosition(progress,markerSite,time,units);
+    this.stationPin.visible=!title&&!film&&(!progress.ending&&!freeField(progress.field)||Boolean(trackedStation)||!!waypoint)&&Boolean(target);
+    this.stationPin.material.color.setHex(waypoint?0x92c9f6:trackedStation?0x99d5c1:0xffd39a);
     if(target) {
       this.stationPin.position.set(target[0],target[1]+1.95+Math.sin(time*3)*.11,target[2]);
       this.stationPin.rotation.y=time*1.1;
@@ -340,7 +378,7 @@ export class View {
       const close=this.camera.aspect<1.15;
       this.desired.set(3.35+Math.sin(time*.27)*.30,2.54,close?9.5:8.06);
       this.focus.lerp(this.point.set(close?1.72:.26,1.03,3.95),1-Math.exp(-dt*3.7));
-      this.camera.fov=close?58:51;
+      this.camera.fov=close?58:customize?47:51;
     }else{
       const follow=hero.vehicle?radius+1.05:radius;
       this.desired.set(hero.x+Math.sin(rotation)*follow,hero.y+pitch,hero.z+Math.cos(rotation)*follow);
@@ -380,9 +418,31 @@ export class View {
     const signalSite=guardianGoals[chapter]?this.stations.get(guardianGoals[chapter]):undefined;
     if(activeMachine&&signalSite)signalSite.obj.rotation.y=T.MathUtils.lerp(signalSite.obj.rotation.y,activeMachine.active?-.12:.12,Math.min(1,dt*5));
     this.camera.position.lerp(this.desired,1-Math.exp(-dt*(title?3.1:7.7)));
+    if(!title){
+      this.cameraRay.origin.copy(this.focus);
+      const range=this.camera.position.distanceTo(this.focus);
+      this.cameraRay.direction.subVectors(this.camera.position,this.focus).normalize();
+      let clear=range;
+      for(const collider of this.obstacles){
+        if(!collider.containsPoint(this.focus)&&this.cameraRay.intersectBox(collider,this.cameraHit))
+          clear=Math.min(clear,Math.max(.12,this.cameraHit.distanceTo(this.focus)-.18));
+      }
+      if(clear<range)this.cameraRay.at(clear,this.camera.position);
+    }
     this.camera.lookAt(this.focus);
     this.camera.updateProjectionMatrix();
     if(this.composer) this.composer.render(dt);else this.renderer.render(this.scene,this.camera);
+    if(this.thumbnailPending&&!title){
+      const callback=this.thumbnailPending;this.thumbnailPending=undefined;
+      const preview=document.createElement('canvas');preview.width=320;preview.height=180;
+      const ctx=preview.getContext('2d');
+      if(ctx){
+        const canvas=this.renderer.domElement;
+        const w=Math.min(canvas.width,canvas.height*16/9),h=w*9/16;
+        ctx.drawImage(canvas,(canvas.width-w)/2,(canvas.height-h)/2,w,h,0,0,320,180);
+        callback(preview.toDataURL('image/webp',.68));
+      }
+    }
     if(this.photoPending){
       this.photoPending=false;
       if(!navigator.userAgent.includes('; wv)'))this.renderer.domElement.toBlob(blob=>{
@@ -396,10 +456,11 @@ export class View {
     this.samples++;
     this.ratioTime+=dt;
     if(this.ratioTime>2.6&&this.samples>=8) {
-      const ceiling=Math.min(devicePixelRatio,fullDpr[this.quality]);
-      const ratio=this.fps<(frameLimit===30?27:46)?Math.max(this.quality===0?.44:.53,this.currentDpr-.11):this.fps>(frameLimit===30?29:55)?Math.min(ceiling,this.currentDpr+.055):this.currentDpr;
+      const ceiling=this.dprCeiling();
+      const ratio=this.fps<(frameLimit===30?27:46)?Math.max(Math.min(ceiling,this.quality===0?.38:.49),this.currentDpr-.1):this.fps>(frameLimit===30?29:55)?Math.min(ceiling,this.currentDpr+.055):this.currentDpr;
       if(ratio!==this.currentDpr) {
         this.currentDpr=ratio;this.renderer.setPixelRatio(ratio);this.composer?.setPixelRatio(ratio);
+        if(this.aaPass)this.aaPass.uniforms.resolution.value.set(1/(innerWidth*ratio),1/(innerHeight*ratio));
       }
       this.ratioTime=0;
     }

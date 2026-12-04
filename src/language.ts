@@ -1,3 +1,4 @@
+import { v5Indonesian } from './v5-language.js';
 import { storyIndonesian } from './story-language.js';
 const id:Record<string,string>={
   'Play':'Mulai','Continue':'Lanjut','Multiplayer':'Mabar','Settings':'Pengaturan','Main menu':'Menu utama',
@@ -289,6 +290,7 @@ export const missionNotes=pairs.map(notes=>notes.map(([english])=>english));
 
 export function translator(value:string,language:'id'|'en'):string {
   if(language==='en')return errors[value]??value;
+  if(Object.hasOwn(v5Indonesian,value))return v5Indonesian[value];
   if(Object.hasOwn(storyIndonesian,value))return storyIndonesian[value];
   if(Object.hasOwn(id,value))return id[value];
   if(value.startsWith('Recovered · '))return 'Diambil · '+translator(value.slice(12),language);

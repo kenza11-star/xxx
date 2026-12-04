@@ -61,6 +61,15 @@ test('real clients sync rescue carrying and V3 construction, reconnect and reope
     await assert.rejects(client.joinById(host.roomId));
     host.send('action',{id:'hatch',kind:'use'});
     assert.equal((await waitHost(frame=>frame.time>.25)).progress.chapter,20);
+    const readyGuest=clients[1], craftingGuest=clients[2];
+    readyGuest.send('ready',true);
+    const craft={id:'one-2',kind:'craft-grid',choice:'af..:1,1,0,0'};
+    readyGuest.send('action',craft);
+    craftingGuest.send('action',craft);
+    await waitHost(frame=>frame.players[readyGuest.sessionId].ready===true&&frame.progress.workshop?.stock?.w===2);
+    const shared=await waitHost(frame=>frame.time>.6);
+    assert.equal(shared.progress.workshop?.stock?.w,2);
+    assert.equal(shared.progress.workshop?.bag.fiber,0);
     const walk=setInterval(()=>host.send('input',{x:.21,z:-1}),42);
     try {await waitHost(frame=>frame.players[host.sessionId].z<6.7);} finally {clearInterval(walk);}
     host.send('input',{x:0,z:0});

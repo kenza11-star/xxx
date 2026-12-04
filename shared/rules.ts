@@ -1,3 +1,5 @@
+import { freeDistricts, freeField, readField } from './world-mode.js';
+import type { FieldRules } from './world-mode.js';
 import { activeScene, canWaystations, conversation, guardian, isStory, newStory, readStory, sceneControl, optionalStations, storyEnd, storyStart } from './story.js';
 import type { Outcome, StorySave } from './story.js';
 import { climate, courseVehicle, isV3, rideObjectives, v3End, v3Start, vehicleDocks, weatherCache } from './expansion.js';
@@ -6,7 +8,7 @@ import { baseStations, newMatch, newWorkshop, readWorkshop, workshopAction } fro
 import type { WorkshopSave } from './workshop.js';
 import { npcLocation } from './npc.js';
 import { allStations, challengeKinds, chapters, emotes, isV2, raceRoute, regions, spawn, stationsFor, v2End, v2Start } from './campaign.js';
-import type { Point } from './campaign.js';
+import type { Point, Verb } from './campaign.js';
 
 export interface Progress {
   chapter:number;
@@ -20,6 +22,7 @@ export interface Progress {
   assistSince?:number;
   workshop?:WorkshopSave;
   story?:StorySave;
+  field?:FieldRules;
   records:Partial<Record<string,number>>;
 }
 export interface Player {
@@ -27,6 +30,7 @@ export interface Player {
   grounded:boolean; motion:string; expression:number; color:number;
   action:string; actionTime:number; vehicle:boolean; online:boolean; cargo:boolean;
   finish?:number;
+  ready?:boolean;
   ride?:{id:string;kind:VehicleKind;seat:'driver'|'passenger'};
   race:{ gate:number; time:number; mode:'foot'|'cart'|'relay'; station:string }|null;
 }
@@ -51,11 +55,12 @@ export function loadProgress(value:unknown):Progress {
       if(typeof time==='number'&&Number.isFinite(time)&&time>0) records[key]=time;
     }
   }
+  const field=readField(input.field);
   const ending=(chapter===7||chapter===v2End||chapter===v3End||chapter===storyEnd)&&(input.ending==='connect'||input.ending==='free')?input.ending:'';
-  const visit=ending&&Number.isInteger(input.visit)&&travelChapters(chapter).includes(input.visit!)?input.visit!:null;
+  const visit=(ending||freeField(field))&&Number.isInteger(input.visit)&&travelChapters(chapter).includes(input.visit!)?input.visit!:null;
   return {chapter,step:number(input.step,0,chapters[chapter].steps.length-1),collected:list(input.collected),
     activated:list(input.activated),scrap:number(input.scrap,0,999),upgrades:number(input.upgrades,0,3),
-    ending,visit,records,...(isV3(chapter)||isStory(chapter)?{workshop:readWorkshop(input.workshop)}:{}),...(isStory(chapter)?{story:readStory(input.story)}:{})};
+    ending,visit,records,...(field?{field}:{}),...(isV3(chapter)||isStory(chapter)?{workshop:readWorkshop(input.workshop)}:{}),...(isStory(chapter)?{story:readStory(input.story)}:{})};
 }
 export function restartStory(source:Progress,chapter?:number):Progress|null {
   if(!source.story)return null;
@@ -75,9 +80,10 @@ export function restartStory(source:Progress,chapter?:number):Progress|null {
   if(chapter!==undefined)p.chapter=chapter;
   return p;
 }
+export { freeDistricts };
 export const surveyChapters=[7,1,2,3,6,5] as const;
 export function travelChapters(chapter:number):readonly number[]{return isStory(chapter)?[29,21,28,24,25,26]:isV3(chapter)?[19,15,18,14,16,17]:isV2(chapter)?[8,1,9,11,12,5]:surveyChapters;}
-export function locationChapter(p:Progress){return p.ending&&p.visit!==null?p.visit:p.chapter;}
+export function locationChapter(p:Progress){return (p.ending||freeField(p.field))&&p.visit!==null?p.visit:p.chapter;}
 export function batteryCapacity(p:Progress){return 100+10*p.upgrades+(p.workshop?.gear.includes('energy')?25:0);}
 export function goal(p:Progress):string { return chapters[p.chapter].steps[p.step]; }
 export function distance(a:Player,[x,y,z]:Point):number { return Math.hypot(a.x-x,(a.y-y)*1.6,a.z-z); }
@@ -107,8 +113,9 @@ export function stationPosition(p:Progress,id:string,time=0,players:Iterable<Pla
   }
   return site.moveTo && site.verb!=='climb' && p.activated.includes(id) ? site.moveTo : site.p;
 }
-export function nearby(p:Progress,player:Player,time=0,players:Iterable<Player>=[]) {
+export function nearby(p:Progress,player:Player,time=0,players:Iterable<Player>=[],verb?:Verb) {
   return liveStations(p,time)
+    .filter(site=>!verb||verb===site.verb)
     .filter(site=>!player.vehicle||site.verb==='race'||rideObjectives.includes(site.id))
     .filter(site=>!p.collected.includes(site.id)&&(!conversation(site.id)||!p.activated.includes(site.id))&& !(['magnet','push','deliver'].includes(site.verb)&&p.activated.includes(site.id))&&!(site.verb==='carry'&&(player.cargo||p.activated.includes(site.id))))
     .map(site=>({site,dist:distance(player,stationPosition(p,site.id,time,players)??site.p)}))
@@ -147,7 +154,7 @@ export function act(p:Progress,player:Player,all:Iterable<Player>,message:Action
   }
   if(kind==='travel') {
     const visit=Number(id);
-    if(!p.ending||!travelChapters(p.chapter).some(chapter=>chapter===visit)) return 'Finish the campaign to revisit districts.';
+    if((!p.ending&&!freeField(p.field))||!travelChapters(p.chapter).some(chapter=>chapter===visit)) return 'Finish the campaign to revisit districts.';
     if(visit===locationChapter(p)) return 'You are already here.';
     p.visit=visit;
     relocate(all,p);
@@ -173,7 +180,7 @@ export function act(p:Progress,player:Player,all:Iterable<Player>,message:Action
     p.workshop.football=newMatch();return 'Football started. Kick the ball into either goal.';
   }
   if(id.startsWith('base-')&&kind==='use')return 'Open Workshop for the controls on this station.';
-  const mandatory=chapters[locationChapter(p)].steps.some(item=>item===id);
+  const mandatory=!freeField(p.field)&&chapters[locationChapter(p)].steps.some(item=>item===id);
   if(mandatory&&(p.ending||goal(p)!==id)) return p.activated.includes(id)?site.response??'Already completed.':'Finish the current objective first.';
   if(id==='blackout-assist'&&p.activated.includes(id))return site.response!;
   const companions=[...all].filter(unit=>unit!==player&&unit.online);
@@ -206,6 +213,7 @@ export function act(p:Progress,player:Player,all:Iterable<Player>,message:Action
   if(id==='craft-airframe'&&!p.workshop?.gear.includes('airframe'))return 'Craft a Flight Coupler at the workbench first.';
   if(id==='v3-aircraft'&&!p.activated.includes('craft-airframe'))return 'Repair the aircraft at the launch stand first.';
   if(kind==='race'&&courseVehicle[id]!==undefined&&player.ride?.kind!==courseVehicle[id])return 'Enter the matching vehicle to start this course.';
+  if(freeField(p.field)&&kind==='choose')return 'The story transmitter is dormant in this world.';
   if(kind==='choose'&&choice!=='connect'&&choice!=='free') return 'Choose a future for the network.';
   const helper=kind==='plate'?stationPosition(p,'blackout-assist',time,all):undefined;
   const helperOnPlate=p.activated.includes('blackout-assist')&&helper&&Math.hypot(helper[0]-4,helper[2]+2)<.23;
@@ -326,7 +334,7 @@ export function disembark(progress:Progress,player:Player,units:Iterable<Player>
 function relocate(all:Iterable<Player>,progress:Progress){
   let slot=0;
   for(const member of all) {
-    const appearance={color:member.color,expression:member.expression,online:member.online,battery:batteryCapacity(progress),finish:member.finish};
+    const appearance={color:member.color,expression:member.expression,online:member.online,ready:member.ready,battery:batteryCapacity(progress),finish:member.finish};
     delete member.ride;
     Object.assign(member,newPlayer(slot++*.85),appearance);
   }
