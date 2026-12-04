@@ -1,15 +1,22 @@
-# V4 release status
+# V5 overhaul status
 
-The ten-chapter campaign runs through Homecoming. Rapier playthrough tests cover the full solo route and the hidden waystations ending. Rule tests cover all three endings, optional discoveries, alternate puzzle solutions, scene timing and older campaigns. Four actual Colyseus clients exercised a shared cutscene and reconnect. Existing V1–V3 checkpoints keep their original chapter indices, and a new V3 expedition is available from the save menu. The Android nearby bridge and self-hosted multiplayer remain available.
+V5 is a playable development build. It keeps the original robot GLB, ten-chapter V4 campaign, earlier campaign checkpoints, and the Colyseus and Android nearby transports.
 
-V4 adds three simulated mechanical encounters, choice-dependent relay help and services, timed chapter replay, three solo slots, an archive gallery, and New Game Plus. Cinematics use camera paths in the live districts, with subtitles, expressions, environmental movement, scene controls and optional Ultra depth of field. The soundtrack uses two original compressed loops. Movement, vehicles and environment cues use Web Audio spatial panning.
+## Implemented
+
+- The animated title leads to dedicated worlds, settings, map, crafting and multiplayer screens. In-game selectors and confirmations use game UI. Android’s document provider handles importing and exporting files.
+- Worlds have separate IndexedDB records, four modes, three difficulty levels, playtime and exploration statistics. Duplicate, rename, confirmed delete, import and export are available.
+- Survey maps use Rapier layout data, hide unvisited cells, and show actual objectives, players, resources and services. Players can pan, zoom, filter, place waypoints and use a rotating minimap.
+- Touch controls support a configurable dead zone, 360-degree input, left-hand mirroring, cluster position, scale and opacity, and optional vibration. Movement uses acceleration, short jump buffering and coyote time.
+- Crafting uses 2×2 and 3×3 grids, stack allocation, shaped and shapeless blueprints, mirroring, batch preview and atomic consumption. Storage, consumables, equipment upgrades and panel kits interact with game state. Room authority validates crafting and storage.
+- All six districts have added fixtures with matching collision. High-detail texture variants, wear decals, configurable post-processing and resolution controls complement existing HDRI, PBR, weather and bloom.
+- The live lobby shows four slots, readiness and measured round-trip latency. The host can change shared spending. Online hosts pick a difficulty when creating a new room.
 
 ## Remaining work
 
-- Measure sustained frame pacing, heat, memory and battery usage on a physical POCO C71 running Android 15 in the garden and in a four-player room. Software-rendered Chromium provides a regression signal only.
-- Test Android Wi-Fi/hotspot and Bluetooth across two physical phones, including reconnects during driving, cooperative carrying and story scenes. Colyseus retains a disconnected client’s live seat for 35 seconds. Android nearby rejoins assign a new seat and recover shared checkpoint progress.
-- District changes load and dispose scenery. Intra-district disk streaming, asynchronous asset prefetch across transitions and GPU block-compressed textures remain open. The rendering path uses baked floor lighting, material AO, contact shadows, HDRI reflections and optional bloom and depth of field. Full-screen AO and dedicated water reflection probes are still open.
-- The original GLB uses its existing pivots for procedural gait, planted-foot offsets, expressions and head tracking. A full inverse-kinematics rig, authored ledge and carry clips and motion-captured cinematic performances are future work.
-- Story choices and NPC routines operate within the loaded district. Cross-district civilian schedules, broader secondary quests, voiced dialogue and unique score arrangements for every chapter remain open.
-- Local replay records track completed chapters by save slot. New Game Plus retains equipment, records and unlocked chapters. There is no difficulty remix for repeat campaigns.
-- V3’s ride controller remains kinematic. True per-wheel rigid-body suspension, aerodynamic stall, persistent cross-district wildlife and dedicated football teams remain open. Browser photo mode exports PNG. Android photo mode uses the system screenshot control.
+- Profile sustained 30 FPS on a physical POCO C71 with Android 15 and stress-test large multiplayer scenes. Validate Android Bluetooth, hotspot, the document picker, and tactile feedback on hardware.
+- Add automatic LAN service discovery where supported. Browser LAN currently uses a manual host address, and Android nearby uses a shared code or paired Bluetooth device. Local worlds and authoritative room checkpoints are stored separately.
+- Improve per-region streaming granularity. District scenery already unloads on transition. Intra-district streaming, GPU block-compressed textures, selective height mapping and dedicated local reflection probes remain open.
+- Extend the authored districts with more hidden paths, operable doors and unique props. More world sizes and procedural seeds depend on a procedural generator.
+- Bind individual touch buttons freely. V5 can change both control cluster positions, button order, scale, opacity and handedness. The current robot uses battery as its recovery resource. A separate health system, custom hotbar remapping and broader equipment durability remain open.
+- Continue older backlog items including full IK, rigid-body wheel suspension, cross-district NPC schedules, distinct chapter score arrangements and Android PNG photo export.

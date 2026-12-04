@@ -1,5 +1,5 @@
 :root{--ink:#151617;--panel:#202122;--edge:#454644;--cream:#f5f0e5;--accent:#e8b472;--quiet:#c1bdb2;--pad:clamp(23px,5.4vw,92px);color:var(--cream);background:#141413}
-body{user-select:none}
+body{user-select:none;-webkit-tap-highlight-color:transparent}
 input,textarea{user-select:text}
 button{border-radius:2px;background:#282927;min-height:39px}
 button:active:not(:disabled){background:#37332c}
@@ -16,7 +16,7 @@ button[aria-pressed=true]{border-color:var(--accent);color:var(--accent)}
 .menu-link{grid-column:1/-1;border-color:transparent;background:transparent;min-height:26px;padding:3px 0;color:#d7c1a2;font-size:11px}
 .location-label{bottom:7%;color:var(--cream);background:#191a1be8;border-color:var(--accent)}
 #overlay{background:#101011bb}
-#overlay:is([data-screen=settings],[data-screen=worlds],[data-screen=map],[data-screen=multiplayer],[data-screen=customize],[data-screen=credits],[data-screen=workshop],[data-screen=inventory],[data-screen=craft],[data-screen=lobby]){padding:clamp(13px,3vh,36px) clamp(14px,6vw,120px);align-content:stretch;background:#151516f7}
+#overlay:is([data-screen=settings],[data-screen=worlds],[data-screen=map],[data-screen=multiplayer],[data-screen=customize],[data-screen=credits],[data-screen=workshop],[data-screen=inventory],[data-screen=craft],[data-screen=lobby]){padding:clamp(13px,3vh,36px) clamp(14px,6vw,120px);align-content:stretch;background:#151516}
 #overlay:is([data-screen=settings],[data-screen=worlds],[data-screen=map],[data-screen=multiplayer],[data-screen=customize],[data-screen=credits],[data-screen=workshop],[data-screen=inventory],[data-screen=craft],[data-screen=lobby]) .panel{width:min(100%,1040px);max-height:100%;border-width:0;background:transparent;box-shadow:none}
 .panel{border-color:#4e4b43;border-top-color:var(--accent);box-shadow:0 12px 55px #0008}
 .panel header{padding:14px 16px 11px;border-color:#47453e}
@@ -124,7 +124,7 @@ button[aria-pressed=true]{border-color:var(--accent);color:var(--accent)}
 .roster-unit[data-color="3"]::before,.roster-unit[data-color="3"]::after{background:#dbb5ea}
 .grid-cell{position:relative}
 .grid-cell small{position:absolute;right:3px;bottom:2px;font:9px Plex,monospace;color:#e5c79d}
-.fabricator input#craft-split{width:68px;min-height:31px}
+#panel-content .split-field{display:flex;align-items:center;margin-top:8px}#panel-content #craft-split{width:58px;min-height:31px}
 .craft-storage{border:1px solid #554b3e;padding:8px}
 .craft-storage h3{margin:0 0 4px}
 @media (pointer:coarse),(any-pointer:coarse){
@@ -139,3 +139,7 @@ button[aria-pressed=true]{border-color:var(--accent);color:var(--accent)}
 #overlay[data-screen=customize] .panel{width:min(100%,1040px);background:transparent}
 #overlay[data-screen=customize] #panel-content{width:min(410px,55%);background:#1b1b1bfa;border-bottom:1px solid #6e5e48}
 @media(max-width:610px) and (orientation:portrait){#overlay[data-screen=customize] #panel-content{width:100%}}
+
+#game-tooltip{position:fixed;z-index:9;pointer-events:none;padding:5px 8px;background:#1d1c1bf5;border:1px solid #74614b;color:#f2dbc0;font:11px Plex,monospace}
+
+@media(min-width:720px){#overlay[data-screen=map] nav.map-links{grid-template-columns:repeat(6,1fr)}.map-wrap svg{height:min(50vh,420px)}}

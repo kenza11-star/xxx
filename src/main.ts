@@ -390,7 +390,7 @@ function renderHotbar(){
   const key=[equipped,cell,repair,prefs.language].join('/');
   if(key===lastHotbar)return;
   lastHotbar=key;
-  el('hotbar').innerHTML=hotbar.map((name,index)=>'<button data-hotbar="'+index+'" aria-label="'+safe(tr(name))+'" aria-pressed="'+(index===equipped)+'"><span aria-hidden="true">'+symbols[index]+'</span><small>'+(index===2?cell:index===3?repair:index+1)+'</small></button>').join('');
+  el('hotbar').innerHTML=hotbar.map((name,index)=>'<button data-hotbar="'+index+'" aria-label="'+safe(tr('Select')+' '+tr(name))+'" aria-pressed="'+(index===equipped)+'"><span aria-hidden="true">'+symbols[index]+'</span><small>'+(index===2?cell:index===3?repair:index+1)+'</small></button>').join('');
   const action=button('touch-equipment');action.setAttribute('aria-label',tr('Use equipped item')+' · '+tr(hotbar[equipped]));action.textContent=symbols[equipped];
 }
 function useEquipment(){
@@ -708,6 +708,7 @@ function openPanel(name:string){
   if(name==='map'){Object.assign(mapCamera,{x:0,z:0,zoom:1});mapRegion=displayedRegions.indexOf(chapters[locationChapter(progress)].region);}
   panel=name;
   el('overlay').dataset.screen=name;
+  el('title').inert=true;el('hud').inert=true;
   input.clear();renderPanel();hide('overlay',false);
   (el('close').hidden?el('panel-content').querySelector('button'):el('close'))?.focus();
   if(!title) hud();
@@ -715,6 +716,7 @@ function openPanel(name:string){
 function closePanel(){
   if(!panel) return;
   panel='';hide('overlay',true);
+  el('title').inert=false;el('hud').inert=false;
   beforePanel?.focus();beforePanel=null;
   if(!title) hud();
 }
@@ -1227,6 +1229,7 @@ async function boot(){
     ready=true;
     button('play').disabled=false;
     button('continue').disabled=!save&&!worlds.has(lastWorld);
+    if(panel.startsWith('world')||panel==='story')renderPanel();
     if(saveStatus) text('boot',saveStatus);else hide('boot',true);
     requestAnimationFrame(frame);
     const invited=new URLSearchParams(location.search).get('room');

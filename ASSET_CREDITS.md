@@ -17,3 +17,5 @@ Texture maps were resized to 512 × 512 and stored as WebP. The packed metal map
 V3 cave walls, conveyor steps, vehicle meshes, lab trim, football markings and modular base pieces were modeled in this repository. They reuse the credited materials above. Environmental and vehicle textures are included in the local build.
 
 V4 adds two original 24-second Vorbis loops, *Workshop* and *Lamplight*, under CC0. The melodies and synthesis are in `scripts/generate-soundtrack.py`. Guardian effects, footsteps, machinery, vehicle tones and weather sounds are synthesized in the game. Guardian models and camera paths were created for this repository.
+
+V5 includes higher-resolution WebP variants of the credited Poly Haven surfaces. Concrete uses a 2K albedo and 1K normal on the high-detail path. Wood, soil and metal use 1K albedo. Default Low and Medium use the existing smaller variants. V5 district fixtures, wear marks and UI item symbols are original repository assets.

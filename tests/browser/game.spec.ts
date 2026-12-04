@@ -11,7 +11,7 @@ test('solo game starts, advances the workshop objective, saves, loads and works 
   page.on('pageerror',error=>errors.push(error.message));
   await page.goto('/');
   await expect(page.getByRole('button',{name:/^▶?\s*Play/})).toBeEnabled();
-  await page.screenshot({path:info.outputPath('title.png')});
+  await page.screenshot({animations:'disabled',path:info.outputPath('title.png')});
   await page.getByRole('button',{name:/^▶?\s*Play/}).click();
   await expect(page.locator('#objective')).toContainText('Speak to PIP');
   await expect(page.locator('#chapter')).toHaveText('CHAPTER 01 / 10');
@@ -28,11 +28,11 @@ test('solo game starts, advances the workshop objective, saves, loads and works 
   await expect(page.locator('#film-speaker')).toHaveText('PIP-07');
   await page.getByRole('button',{name:'Pause film'}).click();
   await expect(page.getByRole('button',{name:'Resume film'})).toBeVisible();
-  await page.screenshot({path:info.outputPath('cinematic.png')});
+  await page.screenshot({animations:'disabled',path:info.outputPath('cinematic.png')});
   await page.getByRole('button',{name:'Resume film'}).click();
   await page.getByRole('button',{name:'Skip film'}).click();
   await expect(page.locator('#cinematic')).toBeHidden();
-  await page.screenshot({path:info.outputPath('workshop.png')});
+  await page.screenshot({animations:'disabled',path:info.outputPath('workshop.png')});
   await page.keyboard.press('KeyM');
   await expect(page.getByRole('img',{name:'The Workshop floor plan'})).toBeVisible();
   await page.getByRole('button',{name:'Backyard',exact:true}).click();
@@ -81,7 +81,7 @@ test('mobile landscape touch moves and accepts contextual action',async({browser
   await expect.poll(()=>page.evaluate(()=>document.getElementById('stick')?.style.transform)).toContain('translate');
   await cdp.send('Input.dispatchTouchEvent',{type:'touchCancel',touchPoints:[]});
   await expect.poll(()=>page.evaluate(()=>document.getElementById('stick')?.style.transform)).toBe('');
-  await page.screenshot({path:info.outputPath('mobile.png')});
+  await page.screenshot({animations:'disabled',path:info.outputPath('mobile.png')});
   await context.close();
 });
 
@@ -153,7 +153,7 @@ test('Indonesian menu, saved frame limit and touch swipe zoom',async({browser,ba
   await expect(page.locator('[data-pref="fps"]')).toHaveValue('60');
   await pick(page,'fps','0');
   await page.getByRole('button',{name:'Tutup',exact:true}).tap();
-  await page.screenshot({path:info.outputPath('menu-id.png')});
+  await page.screenshot({animations:'disabled',path:info.outputPath('menu-id.png')});
   await page.reload();
   await page.getByRole('button',{name:'Pengaturan',exact:true}).tap();
   await expect(page.locator('[data-pref="fps"]')).toHaveValue('0');
@@ -202,7 +202,7 @@ test('V3 kitchen bench crafts equipment, places a rotated module, and preserves 
   await page.locator('button[data-v3="place"]').click();
   await expect(page.locator('#workshop-status')).toHaveText('Built · Charger');
   await expect(page.locator('button[data-build-slot="0,0"]')).toHaveText('Charger');
-  await page.screenshot({path:info.outputPath('construction.png')});
+  await page.screenshot({animations:'disabled',path:info.outputPath('construction.png')});
   await page.getByRole('button',{name:'Close',exact:true}).click();
   await page.keyboard.press('KeyP');
   await expect(page.locator('#hud')).toBeHidden();
@@ -282,14 +282,14 @@ test('worlds can be created, captured, renamed, exported, imported and safely de
   await expect(map.locator('path[stroke="#9ad8ff"]')).toHaveCount(1);
   await page.getByRole('button',{name:'Zoom in'}).tap();
   await expect(map).not.toHaveAttribute('viewBox','-20 -16 40 32');
-  await page.screenshot({path:info.outputPath('backyard-map.png')});
+  await page.screenshot({animations:'disabled',path:info.outputPath('backyard-map.png')});
   await page.getByRole('button',{name:'Close'}).tap();
   await page.getByRole('button',{name:'Pause',exact:true}).tap();
   await page.getByRole('button',{name:'Main menu'}).tap();
   await page.getByRole('button',{name:'Worlds',exact:true}).tap();
   const garden=page.locator('.world-row').filter({hasText:'Garden bench'});
   await expect(garden.locator('img')).toBeVisible();
-  await page.screenshot({path:info.outputPath('worlds.png')});
+  await page.screenshot({animations:'disabled',path:info.outputPath('worlds.png')});
   await garden.getByRole('button',{name:'Rename'}).tap();
   await page.locator('#world-name').fill('Copper Garden');
   await page.getByRole('button',{name:'Save name'}).tap();
@@ -315,7 +315,7 @@ test('worlds can be created, captured, renamed, exported, imported and safely de
   await context.close();
 });
 
-test('touch crafting previews a shaped item and commits the consumed stack',async({browser,baseURL},info)=>{
+test('touch crafting previews its output and commits the consumed stack',async({browser,baseURL},info)=>{
   const context=await browser.newContext({...devices['Pixel 7 landscape'],viewport:{width:860,height:393},deviceScaleFactor:1,baseURL});
   const page=await context.newPage();
   await page.goto('/');
@@ -327,7 +327,7 @@ test('touch crafting previews a shaped item and commits the consumed stack',asyn
   await page.locator('[data-ingredient="f"]').tap();
   await page.locator('[data-craft-cell="1"]').tap();
   await expect(page.locator('.craft-output')).toContainText('Copper wire');
-  await page.screenshot({path:info.outputPath('crafting-grid.png')});
+  await page.screenshot({animations:'disabled',path:info.outputPath('crafting-grid.png')});
   await page.getByRole('button',{name:'Craft one',exact:true}).tap();
   await expect(page.locator('#workshop-status')).toHaveText('Crafted · 2 × Copper wire');
   await expect(page.locator('[data-ingredient="w"]')).toContainText('2 / 2');

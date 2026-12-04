@@ -1,5 +1,5 @@
 export const v5Indonesian:Record<string,string>={
-  'Worlds':'Dunia','Local saves':'Simpanan lokal','Create world':'Buat dunia','World name':'Nama dunia','Import world':'Impor dunia',
+  'Select':'Pilih','Worlds':'Dunia','Local saves':'Simpanan lokal','Create world':'Buat dunia','World name':'Nama dunia','Import world':'Impor dunia',
   'Create and play':'Buat dan mainkan','Rename world':'Ubah nama dunia','Delete world':'Hapus dunia','Back to worlds':'Kembali ke daftar dunia',
   'Open':'Buka','Export':'Ekspor','Rename':'Ubah nama','Duplicate':'Gandakan','Delete':'Hapus','Save name':'Simpan nama','Credits':'Kredit',
   'World imported.':'Dunia diimpor.','World exported.':'Dunia diekspor.','World duplicated.':'Dunia digandakan.','Unplayed':'Belum dimainkan',

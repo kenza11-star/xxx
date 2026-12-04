@@ -1,6 +1,16 @@
 # LITTLE UNITS
 
-Little Units is a third-person 3D adventure for one to four robots in an oversized house. **Play** starts the ten-chapter V4 campaign. V1–V3 checkpoints continue their original routes.
+Little Units is a third-person 3D adventure for one to four robots in an oversized house. **Play** starts the ten-chapter campaign. V1–V3 checkpoints continue their original routes.
+
+## V5 Overhaul
+
+**Worlds** manages independent local saves. Choose a story campaign, a sandbox with quick district travel, exploration with the survey scanner, or creative with free construction and crafting. Difficulty adjusts environmental battery drain. The house uses authored districts. World cards show playtime and gameplay thumbnails. Duplicate a world before branching a playthrough or export it as JSON to back it up. Older checkpoints remain in **Chapters and saves**.
+
+**Settings** groups graphics, controls, audio, gameplay and multiplayer. The Android HUD can move either control cluster higher or inward, change sizes and opacity, mirror the layout and adjust the joystick dead zone. Use the on-screen action button to interact. The nine-slot equipment bar selects abilities, consumables or shortcuts. Number keys activate slots directly. Controller movement and look use the two sticks. A jumps and X interacts.
+
+Open **Inventory → Crafting** or press **K**. Place one ingredient or a split stack in each cell. Personal crafting is 2×2. A nearby workbench unlocks 3×3 layouts. The blueprint book shows ingredients, and **Fill stacks** allocates the available supply for a batch. The host validates the pattern and consumes ingredients using the room’s shared inventory. Use crafted energy cells and repair modules from the equipment bar. A panel kit can fund a construction piece. Storage transfers require a nearby storage crate.
+
+The new **World map** draws from the level’s collision layout. Drag to pan, tap to set a waypoint, and use the filters to find stations. Fog lifts as units explore. Enable the rotating minimap under **Settings → Gameplay**. Open the live room lobby from the squad button to see readiness and connection latency.
 
 ## V4 Story and Cinematics
 

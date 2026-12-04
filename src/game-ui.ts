@@ -23,6 +23,38 @@ function closePicker(picker:Element,focus=false){
   if(focus)trigger.focus();
 }
 export function installGameUi(){
+  const tooltip=document.createElement('div');
+  tooltip.id='game-tooltip';tooltip.setAttribute('role','tooltip');tooltip.hidden=true;
+  document.body.append(tooltip);
+  let owner:HTMLElement|undefined;
+  let timer=0;
+  const conceal=()=>{
+    window.clearTimeout(timer);
+    tooltip.hidden=true;owner=undefined;
+  };
+  const describe=(event:Event)=>{
+    if(event instanceof PointerEvent&&event.pointerType==='touch')return;
+    const button=(event.target as HTMLElement).closest<HTMLElement>('button');
+    if(!button||button===owner)return;
+    const name=button.getAttribute('title')??button.dataset.tooltip;
+    conceal();
+    if(!name||button.matches(':disabled'))return;
+    button.removeAttribute('title');button.dataset.tooltip=name;
+    owner=button;
+    timer=window.setTimeout(()=>{
+      if(!owner?.isConnected||owner.closest('[hidden],[inert]'))return;
+      const rect=owner.getBoundingClientRect();
+      tooltip.textContent=name;
+      tooltip.hidden=false;
+      tooltip.style.left=Math.max(5,Math.min(innerWidth-tooltip.offsetWidth-5,rect.left+(rect.width-tooltip.offsetWidth)/2))+'px';
+      tooltip.style.top=(rect.bottom+tooltip.offsetHeight+8<innerHeight?rect.bottom+5:rect.top-tooltip.offsetHeight-5)+'px';
+    },450);
+  };
+  document.addEventListener('pointerover',describe);
+  document.addEventListener('focusin',describe);
+  document.addEventListener('pointerout',event=>{if(owner&&(!(event.relatedTarget instanceof Node)||!owner.contains(event.relatedTarget)))conceal();});
+  document.addEventListener('focusout',conceal);
+  document.addEventListener('click',conceal);
   document.addEventListener('click',event=>{
     const target=event.target as HTMLElement;
     const root=target.closest('.game-picker');

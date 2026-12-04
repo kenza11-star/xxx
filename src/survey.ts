@@ -49,5 +49,5 @@ export function drawSurvey(frame:MapFrame){
   }).join('');
   const units=current?players.filter(unit=>unit.online).map((unit,i)=>marker(unit.x,unit.z,i?'Squad unit':'Your unit',i?'#9ad8bd':'#fff6e6',i?.35:.46)).join(''):'';
   const pin=waypoint?'<path d="M'+waypoint[0]+' '+(waypoint[1]-.52)+' l.52 .52 -.52 .52 -.52 -.52z" fill="none" stroke="#9ad8ff" stroke-width=".15"/>':'';
-  return rect((floorBounds.right+left)/2,(floorBounds.front+back)/2,width,height,'#363732')+water+plan+veil+marks+pin+units;
+  return rect((floorBounds.right+left)/2,(floorBounds.front+back)/2,width,height,'#363732')+water+plan+'<g opacity=".89">'+veil+'</g>'+marks+pin+units;
 }
