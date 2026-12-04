@@ -395,7 +395,7 @@ export class View {
     this.fps=T.MathUtils.lerp(this.fps,1/Math.max(dt,.008),.035);
     this.samples++;
     this.ratioTime+=dt;
-    if(this.ratioTime>3&&this.samples>24) {
+    if(this.ratioTime>2.6&&this.samples>=8) {
       const ceiling=Math.min(devicePixelRatio,fullDpr[this.quality]);
       const ratio=this.fps<(frameLimit===30?27:46)?Math.max(this.quality===0?.44:.53,this.currentDpr-.11):this.fps>(frameLimit===30?29:55)?Math.min(ceiling,this.currentDpr+.055):this.currentDpr;
       if(ratio!==this.currentDpr) {

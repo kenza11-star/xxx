@@ -307,9 +307,11 @@ export function makeScenery(id:RegionId,quality:number,chapter:number):SetPiece 
     for(const z of [7.8,11.2])b(stage,line,5.6,.013,z,6.8,.013,.045);
   }
   if(chapter===19||chapter===20||chapter===29){
-    const beacon=mesh(stage,ring,glow,1.5,3.14,-6.3,2.3,2.3,.9);
-    beacon.castShadow=false;
-    for(const x of [.05,2.95])b(stage,iron,x,1.6,-6.65,.19,3.2,.23,true);
+    if(chapter===19){
+      const beacon=mesh(stage,ring,glow,1.5,3.14,-6.3,2.3,2.3,.9);
+      beacon.castShadow=false;
+      for(const x of [.05,2.95])b(stage,iron,x,1.6,-6.65,.19,3.2,.23,true);
+    }
     for(let n=0;n<8;n++)b(stage,copper,10.3+n*.63,.014,7.6,.29,.023,.063);
   }
   if(id==='workshop'){

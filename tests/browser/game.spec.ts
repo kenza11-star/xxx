@@ -50,16 +50,18 @@ test('solo game starts, advances the workshop objective, saves, loads and works 
 });
 
 test('mobile landscape touch moves and accepts contextual action',async({browser,baseURL},info)=>{
-  const context=await browser.newContext({...devices['Pixel 7 landscape'],viewport:{width:860,height:393},baseURL});
+  const context=await browser.newContext({...devices['Pixel 7 landscape'],viewport:{width:860,height:393},deviceScaleFactor:1,baseURL});
   const page=await context.newPage();
   await page.goto('/');
   await page.getByRole('button',{name:/^▶?\s*Play/}).tap();
   const joystick=page.getByRole('group',{name:'Movement joystick'});
   await expect(joystick).toBeVisible();
   const box=(await joystick.boundingBox())!;
-  const x=box.x+box.width/2,y=box.y+box.height*.17;
+  // A shallow tilt keeps the robot in reach while CDP delivers touchEnd on software WebGL.
+  const x=box.x+box.width*.54,y=box.y+box.height*.398;
   const cdp=await context.newCDPSession(page);
   await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y,id:0}]});
+  await expect.poll(()=>page.evaluate(()=>document.getElementById('stick')?.style.transform)).toContain('translate');
   await expect(page.locator('#action-name')).toHaveText('PIP-07');
   await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
   await page.getByRole('button',{name:'Interact',exact:true}).tap();

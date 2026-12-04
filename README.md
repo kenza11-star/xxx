@@ -1,6 +1,27 @@
 # LITTLE UNITS
 
-Little Units is a third-person 3D adventure for one to four robots in an oversized house. V3 adds a seven-mission expansion. V1 and V2 checkpoints keep their original routes. The table below describes the V2 campaign.
+Little Units is a third-person 3D adventure for one to four robots in an oversized house. **Play** starts the ten-chapter V4 campaign. V1–V3 checkpoints continue their original routes.
+
+## V4 Story and Cinematics
+
+| Chapter | Objective |
+| --- | --- |
+| 01 · Awakening | Reconnect the core and open the workshop hatch. |
+| 02 · Lost Frequency | Tune the toy radio and decide whether to answer. |
+| 03 · Blackout | Time the split circuit around the maintenance carriage. |
+| 04 · Missing Units | Carry power through the stasis wing and revive FIN. |
+| 05 · Garden Beyond | Climb the tide gauge, open the sluice and search the root cave. |
+| 06 · Underground Secrets | Decode the signal and open the hidden laboratory. |
+| 07 · Digital Distortion | Flip gravity and stabilize the watchdog’s memory bank. |
+| 08 · Forgotten Origins | Recover the origin record and decide what the communities hear. |
+| 09 · The Last Signal | Reconnect the two utility relays while the sweeper patrols. |
+| 10 · Homecoming | Decide how the districts stay in touch. |
+
+**Chapters and saves** offers three local solo slots. Completed chapters unlock timed replay with separate records. New Game Plus restarts the ten-chapter story with equipment, upgrades, unlocked chapter replays and previous endings. **Journal** shows chapter hints and optional discoveries. Its archive gallery tracks recordings and achievements. The hidden ending depends on the waystation charter, FIN’s trust and the complete archive.
+
+Cutscenes play inside the current district using the original robots. The expedition leader can pause, resume or skip for the group. Clients who reconnect to a live room join its current scene. Reloading a saved checkpoint returns control to the player, with film replay available from the chapter panel. Settings include subtitle size, reduced camera motion and separate master, music, effects and ambience levels. Ultra enables cinematic depth of field.
+
+## V2 Campaign
 
 | V2 mission | Objective |
 | --- | --- |
@@ -14,7 +35,7 @@ The map can track optional races, repair bays, and vehicles. Garage Sprint suppo
 
 ## V3 World Expansion
 
-New expeditions follow seven missions. Older V1 and V2 checkpoints keep their original campaigns. Use **Play** for a new V3 game. **Continue** restores the current save.
+V3 has seven missions. Select **Start V3 expedition** from **Chapters and saves** to begin that route in the selected slot.
 
 | Mission | District | Main activity |
 | --- | --- | --- |
@@ -35,6 +56,8 @@ Replay the workshop circuit, toybox time trial, hoverboard run, pond regatta, dr
 The lobby's Online tab accepts a Colyseus service address, and a browser host can copy an invitation link. Android Wi-Fi and Bluetooth nearby rooms remain available. Each online or LAN room should run the same game version across clients and host.
 
 ## Android APK
+
+[Download the signed Android APK](https://github.com/kenza11-star/xxx/raw/refs/heads/android-apk/Little-Units.apk).
 
 The Android build bundles the campaign and all of its assets. Solo play works from the first launch without internet. The app opens in landscape, and its checkpoints are stored separately from browser checkpoints. Android co-op connects directly to the device that creates the room. A room supports up to four players and one connection type at a time. The host runs the shared physics and saves its co-op checkpoint on that phone. Keep the host app open while playing. All players need compatible game versions. The **Online** tab can also create or join rooms on a separately hosted Colyseus service.
 
@@ -111,7 +134,7 @@ npx playwright install chromium
 npm run test:e2e
 ```
 
-The browser suite uses system Chromium when available. Set `PLAYWRIGHT_CHROMIUM_EXECUTABLE` to select another executable, or install Playwright’s Chromium. The tests exercise the legacy routes and the V3 expansion with Rapier movement, a laboratory gate, navigation around solid scenery, alternate circuit solutions, ordered challenge checkpoints, two-client rescue carrying, four-client room capacity and persistence, two browser clients and reconnection, keyboard and touch controls, and offline save/load. For development, run `npm run dev` and optionally `npm run dev:server` in another shell.
+The browser suite uses system Chromium when available. Set `PLAYWRIGHT_CHROMIUM_EXECUTABLE` to select another executable, or install Playwright’s Chromium. The tests exercise the complete V4 route and all three endings, legacy saves, V3 gameplay, a laboratory gate, navigation around solid scenery, alternate circuit solutions, ordered challenge checkpoints, two-client rescue carrying, four-client room capacity and persistence, two browser clients and reconnection, keyboard and touch controls, synchronized films, and offline save/load. For development, run `npm run dev` and optionally `npm run dev:server` in another shell.
 
 ## Scope and hardware status
 
