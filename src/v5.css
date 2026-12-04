@@ -24,8 +24,6 @@ button[aria-pressed=true]{border-color:var(--accent);color:var(--accent)}
 #panel-content{padding:13px 16px 18px;align-content:start}
 #panel-content p,#panel-content details,#panel-content label,.field{color:#d4cfc3}
 #panel-content input:not([type=range]):not([type=file]){background:#171819;border-color:#4b4942}
-#panel-content input[type=file]{font-size:12px;background:#1c1c1b;border:1px dashed #675d4d;padding:9px}
-#panel-content input[type=file]::file-selector-button{background:#302b24;color:var(--accent);border:0;font:inherit;padding:6px 9px;margin-right:9px}
 .screen-tabs{display:flex;flex-wrap:wrap;gap:5px;border-bottom:1px solid #46433d;padding-bottom:6px}
 .screen-tabs button{min-height:34px;font-size:12px}
 .settings-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 13px}

@@ -475,7 +475,7 @@ function drawPanel(){
   const nav=(name:string,id:string)=>'<button data-panel="'+id+'">'+name+'</button>';
   if(panel==='worlds'){
     content.innerHTML='<div class="panel-row">'+nav('Create world','world-new')+
-      '<label class="grow">Import world <input type="file" id="world-import" accept=".json,application/json"></label></div>'+
+      makeButton('Import world','world-import-file')+'<input type="file" id="world-import" accept=".json,application/json" hidden></div>'+
       '<p class="form-status" role="status">'+safe(tr(worldNotice))+'</p>'+
       ([...worlds.values()].sort((a,b)=>(b.played||b.created)-(a.played||a.created)).map(worldCard).join('')||'<p>Create a world to keep its own progress. Earlier saves are available in Chapters and saves.</p>')+
       '<div class="panel-row">'+nav('Chapters and saves','story')+nav('Multiplayer','multiplayer')+'</div>';
@@ -955,6 +955,7 @@ document.addEventListener('click',event=>{
     }).catch(()=>{status.textContent=tr('Could not reach the server health endpoint.');});
     return;
   }
+  if(name==='world-import-file'){el<HTMLInputElement>('world-import').click();return;}
   if(name==='world-create'||name==='world-delete-confirm'||name==='world-rename-confirm'){void worldAction(name,selectedWorld);return;}
   if(name==='clear-waypoint'){
     const current=locationChapter(progress);

@@ -12,6 +12,10 @@ V5 is a playable development build. It keeps the original robot GLB, ten-chapter
 - All six districts have added fixtures with matching collision. High-detail texture variants, wear decals, configurable post-processing and resolution controls complement existing HDRI, PBR, weather and bloom.
 - The live lobby shows four slots, readiness and measured round-trip latency. The host can change shared spending. Online hosts pick a difficulty when creating a new room.
 
+## Verification
+
+The V5 regression run passed 35 automated tests and eight Playwright tests. The signed Android build was verified by apksigner. Chromium also loaded the packaged HTML, assets, cinematics and checkpoints offline. Chromium ANGLE SwiftShader at 860 × 393 measured 8–15 FPS on Low and 2–3 FPS on Medium with the Workshop rendered behind Settings. The measurements describe software rendering on this environment.
+
 ## Remaining work
 
 - Profile sustained 30 FPS on a physical POCO C71 with Android 15 and stress-test large multiplayer scenes. Validate Android Bluetooth, hotspot, the document picker, and tactile feedback on hardware.

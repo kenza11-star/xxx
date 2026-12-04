@@ -301,7 +301,9 @@ test('worlds can be created, captured, renamed, exported, imported and safely de
   await save.saveAs(exportPath);
   await copper.getByRole('button',{name:'Duplicate'}).tap();
   await expect(page.locator('.world-row')).toHaveCount(2);
-  await page.locator('#world-import').setInputFiles(exportPath);
+  const picking=page.waitForEvent('filechooser');
+  await page.getByRole('button',{name:'Import world',exact:true}).tap();
+  await (await picking).setFiles(exportPath);
   await expect(page.locator('.world-row')).toHaveCount(3);
   await page.locator('.world-row').filter({hasText:'(copy)'}).getByRole('button',{name:'Delete',exact:true}).tap();
   await page.getByRole('button',{name:'Cancel',exact:true}).tap();

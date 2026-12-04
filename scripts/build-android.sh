@@ -29,7 +29,7 @@ cp public/icon-512.png "$work/res/drawable-nodpi/little_units.png"
 ./node_modules/.bin/vite build --mode android --outDir "$work/assets/game"
 "$tools/aapt2" compile --dir "$work/res" -o "$work/resources.zip"
 "$tools/aapt2" link -o "$work/unsigned.apk" -I "$platform" --manifest android/AndroidManifest.xml \
-  --min-sdk-version 28 --target-sdk-version 35 --version-code "${LITTLE_UNITS_ANDROID_VERSION_CODE:-6}" \
+  --min-sdk-version 28 --target-sdk-version 35 --version-code "${LITTLE_UNITS_ANDROID_VERSION_CODE:-7}" \
   --version-name "$(node -p 'require("./package.json").version')" -A "$work/assets" "$work/resources.zip"
 javac --release 8 -encoding UTF-8 -cp "$platform" -d "$work/classes" \
   android/src/com/littleunits/game/*.java
