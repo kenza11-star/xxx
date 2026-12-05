@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { readStyle } from '../shared/appearance.js';
-import { act, liveStations, newPlayer, newProgress } from '../shared/rules.js';
+import { callsign, readStyle } from '../shared/appearance.js';
+import { act, liveStations, newExpedition, newPlayer, newProgress } from '../shared/rules.js';
 
 test('the supplied robot and workshop GLBs match their source inventory',()=>{
   const root='public/assets/';
@@ -42,4 +42,17 @@ test('calibration drawer reveals rewards only after magnet interaction',()=>{
 test('room appearances reject unbounded or mistyped customization values',()=>{
   assert.deepEqual(readStyle({shell:2,coating:1,badge:2}),{shell:2,coating:1,badge:2});
   assert.deepEqual(readStyle({shell:'2',coating:40,badge:NaN}),{shell:0,coating:0,badge:0});
+});
+
+
+test('co-op starting missions validate the district, difficulty, and player name',()=>{
+  assert.equal(newExpedition('mechanical','hard',4).chapter,13);
+  const free=newExpedition('free','relaxed',3);
+  assert.equal(free.chapter,14);
+  assert.equal(free.field?.difficulty,'relaxed');
+  assert.ok(free.workshop?.gear.includes('scanner'));
+  assert.equal(newExpedition('free','invalid',999).chapter,19);
+  assert.equal(newExpedition('invalid',null,-1).chapter,20);
+  assert.equal(callsign(' <b>ÉCHO-07</b> '),'bÉCHO-07b');
+  assert.equal(callsign('x'.repeat(100)).length,20);
 });

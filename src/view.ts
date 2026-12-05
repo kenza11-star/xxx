@@ -30,9 +30,9 @@ export class View {
   readonly audioForward=new T.Vector3();
   camera=new T.PerspectiveCamera(54,1,.065,70);
   renderer:T.WebGLRenderer;
-  private key=new T.DirectionalLight(0xffdaa5,3.6);
-  private fill=new T.DirectionalLight(0x8dbecf,1.2);
-  private hemisphere=new T.HemisphereLight(0xe5e7d8,0x666451,2);
+  private key=new T.DirectionalLight(0xfff2de,3.6);
+  private fill=new T.DirectionalLight(0xc2d7fb,1.5);
+  private hemisphere=new T.HemisphereLight(0xe6efff,0x9b8b82,2);
   private composer:EffectComposer|null=null;
   private aaPass:ShaderPass|null=null;
   private bloom:UnrealBloomPass|null=null;
@@ -51,19 +51,22 @@ export class View {
   private leader=new Robot();
   private studio?:{scene:T.Scene;camera:T.PerspectiveCamera;robot:Robot};
   private studioOrbit=.12;
-  private studioDistance=3.45;
+  private studioDistance=3.35;
+  private studioCameraOrbit=.12;
+  private studioCameraDistance=3.35;
   moveStudio(turn:number,zoom:number){
     this.studioOrbit+=turn;this.studioDistance=T.MathUtils.clamp(this.studioDistance+zoom,1.65,4.9);
   }
-  renderStudio(dt:number,player:Player){
+  renderStudio(dt:number,player:Player,reducedMotion:boolean){
     if(!this.studio){
       const scene=new T.Scene(),camera=new T.PerspectiveCamera(42,1,.05,20),robot=new Robot();
-      scene.background=new T.Color(0x1d2624);
-      scene.add(new T.HemisphereLight(0xe0eeea,0x60554b,2.0),robot.root);
-      for(const [color,strength,x,y,z] of [[0xffd6a3,3.1,3,4,4],[0xa0ccc9,3.8,-2,2.7,-2]]){
+      scene.background=new T.Color(0x202631);
+      scene.fog=new T.FogExp2(0x202631,.105);
+      scene.add(new T.HemisphereLight(0xe8eeff,0x747983,2.4),robot.root);
+      for(const [color,strength,x,y,z] of [[0xffeee0,3.0,3,4,4],[0xb7d7ff,3.7,-2,2.7,-2]]){
         const light=new T.DirectionalLight(color,strength);light.position.set(x,y,z);scene.add(light);
       }
-      const floor=new T.Mesh(new T.CircleGeometry(5,40),new T.MeshStandardMaterial({color:0x35433d,roughness:.68,metalness:.14}));
+      const floor=new T.Mesh(new T.PlaneGeometry(60,60),new T.MeshStandardMaterial({color:0x414955,roughness:.82,metalness:.03}));
       floor.rotation.x=-Math.PI/2;floor.position.y=-.025;scene.add(floor);
       this.studio={scene,camera,robot};
     }
@@ -73,13 +76,59 @@ export class View {
     const center=frame?(frame.left+frame.width/2)/innerWidth:.28;
     camera.aspect=innerWidth/Math.max(1,innerHeight);
     camera.clearViewOffset();
-    camera.setViewOffset(innerWidth,innerHeight,Math.round((.5-center)*innerWidth),0,innerWidth,innerHeight);
-    camera.position.set(Math.sin(this.studioOrbit)*this.studioDistance,1.22,Math.cos(this.studioOrbit)*this.studioDistance);
+    const centerY=frame?(frame.top+frame.height/2)/innerHeight:.5;
+    camera.setViewOffset(innerWidth,innerHeight,Math.round((.5-center)*innerWidth),Math.round((.5-centerY)*innerHeight),innerWidth,innerHeight);
+    const follow=reducedMotion?1:1-Math.exp(-13*dt);
+    this.studioCameraOrbit=T.MathUtils.lerp(this.studioCameraOrbit,this.studioOrbit,follow);
+    this.studioCameraDistance=T.MathUtils.lerp(this.studioCameraDistance,this.studioDistance,follow);
+    const distance=this.studioCameraDistance*(frame&&frame.height<innerHeight*.55?1.45:1);
+    camera.position.set(Math.sin(this.studioCameraOrbit)*distance,1.13,Math.cos(this.studioCameraOrbit)*distance);
     camera.lookAt(0,.79,0);
     robot.update({...player,x:0,y:0,z:0,yaw:0,motion:'idle',speed:0,grounded:true,vehicle:false,ride:undefined,cargo:false},dt,false,true);
     this.renderer.render(scene,camera);
   }
-  private menuPlayer={...newPlayer(),x:3.05,z:4.58,yaw:.28};
+  private lobby?:{scene:T.Scene;camera:T.PerspectiveCamera;robots:Robot[]};
+  renderLobby(dt:number,players:Player[],reducedMotion:boolean){
+    if(!this.lobby){
+      const scene=new T.Scene(),camera=new T.PerspectiveCamera(39,1,.1,30);
+      scene.background=new T.Color(0x202936);
+      scene.fog=new T.FogExp2(0x202936,.07);
+      const key=new T.DirectionalLight(0xfff2df,3.5);
+      key.position.set(-3,6,4);
+      const rim=new T.DirectionalLight(0x9acbff,3.6);
+      rim.position.set(4,3,-4);
+      scene.add(new T.HemisphereLight(0xe7f1ff,0x4a5365,2.2),key,rim);
+      const floor=new T.Mesh(new T.PlaneGeometry(100,100),new T.MeshStandardMaterial({color:0x303c4b,roughness:.82}));
+      floor.rotation.x=-Math.PI/2;
+      floor.position.y=-.085;
+      scene.add(floor);
+      const robots=Array.from({length:4},(_,i)=>{
+        const robot=new Robot(i*.6);
+        const mark=new T.Mesh(new T.CircleGeometry(.75,32),new T.MeshStandardMaterial({color:0x4a5f77,roughness:.93}));
+        mark.rotation.x=-Math.PI/2;
+        mark.position.x=(i-1.5)*2.2;
+        scene.add(mark,robot.root);
+        return robot;
+      });
+      this.lobby={scene,camera,robots};
+    }
+    const {scene,camera,robots}=this.lobby;
+    const stage=document.querySelector<HTMLElement>('.lobby-space')?.getBoundingClientRect();
+    const center=stage?(stage.top+stage.height/2)/innerHeight:.47;
+    camera.clearViewOffset();
+    camera.setViewOffset(innerWidth,innerHeight,0,Math.round((.5-center)*innerHeight),innerWidth,innerHeight);
+    camera.position.set(0,1.6,Math.max(4.8,12/(innerWidth/innerHeight)));
+    camera.lookAt(0,.67,0);
+    scene.environment=this.reflections?this.env:null;
+    scene.environmentIntensity=.47;
+    robots.forEach((robot,i)=>{
+      const player=players[i];
+      robot.root.visible=!!player?.online;
+      if(player?.online)robot.update({...player,x:(i-1.5)*2.2,y:0,z:0,yaw:(1.5-i)*.075,motion:'idle',speed:0,grounded:true,vehicle:false,ride:undefined,cargo:false},dt,false,!reducedMotion);
+    });
+    this.renderer.render(scene,camera);
+  }
+  private menuPlayer={...newPlayer(),x:3.1,z:4.75,yaw:-.08};
   private region:RegionId|null=null;
   private chapter=-1;
   private quality=1;
@@ -123,6 +172,8 @@ export class View {
   private modulesKey='';
   private football=new T.Mesh(new T.SphereGeometry(.23,14,10),new T.MeshStandardMaterial({color:0xf2d1a1,roughness:.65}));
   private baseLuminosity=3.7;
+  private followRadius=6.5;
+  private followPitch=3.25;
   private photoPending=false;
   private thumbnailPending?: (data:string)=>void;
   private activeSceneChapter=-1;
@@ -137,16 +188,16 @@ export class View {
     if(!canvas.getContext('webgl2',{alpha:false,antialias:false})) throw new Error('LITTLE UNITS needs a browser with WebGL 2.');
     this.renderer=new T.WebGLRenderer({canvas,antialias:false,powerPreference:'high-performance'});
     this.renderer.toneMapping=T.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure=1.12;
+    this.renderer.toneMappingExposure=1.15;
     this.renderer.shadowMap.type=T.PCFShadowMap;
     this.scene.fog=new T.FogExp2(0x48494a,.046);
     this.scene.background=new T.Color(0x5d5a4e);
-    this.key.position.set(-6,11,6);
+    this.key.position.set(-7,10,-6);
     this.key.shadow.camera.left=-12;this.key.shadow.camera.right=12;
     this.key.shadow.camera.top=13;this.key.shadow.camera.bottom=-13;
     this.key.shadow.camera.near=.5;this.key.shadow.camera.far=33;
     this.key.shadow.normalBias=.065;this.key.shadow.bias=-.00024;this.key.shadow.radius=3;
-    this.fill.position.set(7,5,-10);
+    this.fill.position.set(6,4,8);
     this.scene.add(this.key,this.fill,this.hemisphere,this.key.target,this.stationRoot,this.leader.root,this.raceRing,this.stationPin,this.sharedCell,this.moduleRoot,this.football);
     const dustGeometry=new T.BufferGeometry();
     const coords=new Float32Array(100*3);
@@ -215,8 +266,12 @@ export class View {
       this.scene.add(this.piece.stage);
       this.scene.background=new T.Color(region.fog).lerp(new T.Color(region.tint),.12);
       this.scene.fog=new T.FogExp2(region.fog,regionId==='garden'?.049:.037);
-      this.key.color.setHex(chapter===0?0xffc398:region.tint).lerp(new T.Color(0xfff5e8),.51);
-      this.hemisphere.color.setHex(region.tint).lerp(new T.Color(0xbfcdd2),.6);
+      this.key.color.setHex(regionId==='workshop'?0xffecce:region.tint).lerp(new T.Color(0xfff5e8),.53);
+      this.hemisphere.color.setHex(regionId==='workshop'?0xd9e8ff:region.tint).lerp(new T.Color(0xdce9f5),.64);
+      if(regionId==='workshop'){
+        this.scene.fog=new T.FogExp2(0xa7b8c9,.029);
+        this.scene.background=new T.Color(0xb0bed0);
+      }
       this.dust.visible=regionId!=='garden';
       this.region=regionId;
       this.refreshObstacles(regionId,false);
@@ -245,7 +300,7 @@ export class View {
       this.stationRoot.add(obj);
       this.stations.set(site.id,{obj,site});
     }
-    if(title) this.camera.position.set(3.05,2.55,10.8);
+    if(title&&this.activeSceneChapter===chapter){this.camera.position.set(3.25,1.62,7.78);this.focus.set(2.23,.91,4.6);}
   }
   private refreshObstacles(region:RegionId,built:boolean) {
     this.shelterBuilt=built;
@@ -297,7 +352,7 @@ export class View {
       return T.MathUtils.clamp(top-player.y,-.13,.13);
     });
   }
-  render(dt:number,time:number,progress:Progress,player:Player,others:Map<string,Player>,radius:number,rotation:number,pitch:number,title:boolean,frameLimit:number,trackedStation='',reducedMotion=false,waypoint?:readonly [number,number],customize=false) {
+  render(dt:number,time:number,progress:Progress,player:Player,others:Map<string,Player>,radius:number,rotation:number,pitch:number,title:boolean,frameLimit:number,trackedStation='',reducedMotion=false,waypoint?:readonly [number,number]) {
     const chapter=title?0:locationChapter(progress);
     this.load(chapter,title);
     const film=!title?activeScene(progress.story,chapter,time):undefined;
@@ -330,7 +385,7 @@ export class View {
       this.sharedCell.rotation.y=Math.atan2(b.x-a.x,b.z-a.z);
     }
     if(title){
-      this.menuPlayer.yaw=.20+Math.sin(time*.47)*(customize?.26:.16);
+      this.menuPlayer.yaw=-.10+(reducedMotion?0:Math.sin(time*.47)*.10);
       this.menuPlayer.color=player.color;this.menuPlayer.expression=player.expression;this.menuPlayer.style=player.style;
     }
     const cue=filmActor?.p??(!title?stationPosition(progress,goal(progress),time,units):undefined);
@@ -408,13 +463,17 @@ export class View {
     }
     this.dust.rotation.y=time*.011;
     if(title){
-      const close=this.camera.aspect<1.15;
-      this.desired.set(4.1+Math.sin(time*.27)*.33,2.72,close?10:9.25);
-      this.focus.lerp(this.point.set(close?3.05:.95,1.1,3.35),1-Math.exp(-dt*3.7));
-      this.camera.fov=close?58:customize?47:51;
+      const narrow=this.camera.aspect<1.15;
+      const drift=reducedMotion?0:Math.sin(time*.38)*.18;
+      this.desired.set(3.25+drift,1.62,narrow?8.15:7.78);
+      this.focus.lerp(this.point.set(narrow?3.0:2.23,.91,4.6),1-Math.exp(-dt*3.7));
+      this.camera.fov=narrow?49:47;
     }else{
-      const follow=hero.vehicle?radius+1.05:radius;
-      this.desired.set(hero.x+Math.sin(rotation)*follow,hero.y+pitch,hero.z+Math.cos(rotation)*follow);
+      const cameraMotion=reducedMotion?1:1-Math.exp(-dt*16);
+      this.followRadius=T.MathUtils.lerp(this.followRadius,radius,cameraMotion);
+      this.followPitch=T.MathUtils.lerp(this.followPitch,pitch,cameraMotion);
+      const follow=this.followRadius+(hero.vehicle?1.05:0);
+      this.desired.set(hero.x+Math.sin(rotation)*follow,hero.y+this.followPitch,hero.z+Math.cos(rotation)*follow);
       this.desired.x=T.MathUtils.clamp(this.desired.x,floorBounds.left+.25,floorBounds.right-.25);
       this.desired.z=T.MathUtils.clamp(this.desired.z,floorBounds.back+.25,floorBounds.front-.25);
       this.focus.lerp(this.point.set(hero.x-Math.sin(rotation)*1.4,hero.y+.8,hero.z-Math.cos(rotation)*1.4),1-Math.exp(-dt*8.5));

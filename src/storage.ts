@@ -75,7 +75,8 @@ function openDB() {
 }
 export const soloSlots=['solo','solo-2','solo-3'] as const;
 export type SoloSlot=typeof soloSlots[number];
-export async function readSave(slot:SoloSlot|'nearby'='solo') {
+export type NearbySaveSlot='nearby'|'nearby-mechanical'|`nearby-free-${number}`;
+export async function readSave(slot:SoloSlot|NearbySaveSlot='solo') {
   const db=await openDB();
   return new Promise<Progress|null>((resolve,reject)=>{
     const request=db.transaction('campaign').objectStore('campaign').get(slot);
@@ -83,7 +84,7 @@ export async function readSave(slot:SoloSlot|'nearby'='solo') {
     request.onerror=()=>reject(request.error);
   });
 }
-export async function writeSave(progress:Progress,slot:SoloSlot|'nearby'='solo') {
+export async function writeSave(progress:Progress,slot:SoloSlot|NearbySaveSlot='solo') {
   const data=structuredClone(progress);
   const db=await openDB();
   return new Promise<void>((resolve,reject)=>{

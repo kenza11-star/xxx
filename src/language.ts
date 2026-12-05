@@ -165,7 +165,7 @@ Object.assign(id,{
   'Follow the striped lane to PIP.':'Ikuti jalur bergaris menuju PIP.',
   'The blue and orange core sits left of the lane. Pull it onto the copper contacts.':'Inti biru-jingga ada di kiri jalur. Tarik ke kontak tembaga.',
   'Follow the copper cable to the breaker on the right.':'Ikuti kabel tembaga menuju pemutus arus di kanan.',
-  'Use the orange hatch at the back wall.':'Gunakan pintu jingga di dinding belakang.',
+  'Use the blue hatch at the back wall.':'Gunakan pintu biru di dinding belakang.',
   'Use the lit relay to the left of the entry lane.':'Gunakan relai yang menyala di kiri jalur masuk.',
   'Use either the counterweight, TESS near the entry, or a teammate on the right copper contact. Close the left plate.':'Gunakan pemberat, TESS dekat pintu masuk, atau rekan di pelat tembaga kanan. Lalu aktifkan pelat kiri.',
   'Use the far vent console to reach the foundation.':'Gunakan panel di ujung ventilasi untuk mencapai fondasi.',
@@ -253,7 +253,7 @@ const pairs=[
     ['Follow the striped path ahead. Approach the robot on the right and press Act when Talk appears.','Ikuti jalur bergaris. Dekati robot di kanan, lalu tekan Aksi saat opsi Bicara muncul.'],
     ['Turn left from PIP. Find the blue crate with orange bands near the workbench, then press Pull.','Dari PIP, belok kiri. Cari peti biru bergaris oranye dekat meja kerja dan tekan Tarik.'],
     ['Follow the copper wire from the socket to the lit breaker on the right. Press Act to send electricity.','Ikuti kabel tembaga dari soket ke pemutus arus yang menyala di kanan. Tekan Aksi untuk mengalirkan listrik.'],
-    ['Walk straight to the orange hatch at the back wall. Stand at the console in front and press Act.','Berjalan ke pintu oranye di dinding belakang. Berdiri di depan panel dan tekan Aksi.'],
+    ['Walk straight to the blue hatch at the back wall. Stand at the console in front and press Act.','Berjalan ke pintu biru di dinding belakang. Berdiri di depan panel dan tekan Aksi.'],
   ],[
     ['TESS is on the left edge of the rug near where you enter. Approach and talk.','TESS ada di tepi kiri karpet dekat pintu masuk. Dekati dan ajak bicara.'],
     ['Find the axle on the right side of the toy track. Use the context action to pull it off the relay cover.','Cari as di kanan lintasan mainan. Gunakan aksi Tarik untuk melepasnya dari penutup relai.'],

@@ -99,7 +99,7 @@ export class Robot {
     this.gaitSpeed=ease(this.gaitSpeed,moving?p.speed:0,1-Math.exp(-dt*16));
     this.drive=ease(this.drive,moving?Math.min(1,this.gaitSpeed/3):0,blend);
     this.runBlend=ease(this.runBlend,Number(p.motion==='sprint'),1-Math.exp(-dt*7));
-    if(moving)this.phase=(this.phase+traveled*ease(5.2,4.5,this.runBlend))%(Math.PI*2);
+    if(p.grounded&&(moving||this.drive>.08))this.phase=(this.phase+traveled*ease(5.2,4.5,this.runBlend))%(Math.PI*2);
     this.idle.setEffectiveWeight((1-this.drive)*.55+.12);
     this.mixer.update(dt);
     const rest=p.actionTime>0&&(p.action==='rest'||p.action==='Rest');
@@ -140,7 +140,7 @@ export class Robot {
     this.sensor.position.y=p.vehicle?.44:0;
     this.cargo.visible=p.cargo&&!sharedCargo;
     this.cargo.position.set(0,0,p.ride?.kind==='truck'?-1.14:0);
-    this.offsets.body=ease(this.offsets.body,(p.vehicle?p.action==='enter'?Math.max(.02,.48*(1-p.actionTime/.45)):.48:0)-(rest?.16:0)-(land?.08:0),blend);
+    this.offsets.body=ease(this.offsets.body,(p.vehicle?p.action==='enter'?Math.max(.02,.48*(1-p.actionTime/.45)):.48:0)-(rest?.16:0)-(land?.105*Math.min(1,p.actionTime/.12):0),blend);
     const gaitBob=(.5-.5*Math.cos(this.phase*2))*energy*.052;
     this.model.position.y=this.offsets.body+gaitBob;
     this.bob.rotation.x=ease(this.bob.rotation.x,moving?.075+energy*.09:0,blend);

@@ -32,6 +32,7 @@ export interface Player {
   action:string; actionTime:number; vehicle:boolean; online:boolean; cargo:boolean;
   finish?:number;
   style?:ChassisStyle;
+  name?:string;
   ready?:boolean;
   ride?:{id:string;kind:VehicleKind;seat:'driver'|'passenger'};
   race:{ gate:number; time:number; mode:'foot'|'cart'|'relay'; station:string }|null;
@@ -40,6 +41,18 @@ export interface Drive { x:number; z:number; jump:boolean; sprint:boolean }
 export interface Action { id:string; kind:string; choice?:string }
 export const neutral: Drive = {x:0,z:0,jump:false,sprint:false};
 export function newProgress(version:1|2|3|4=4):Progress { return {chapter:version===1?0:version===2?v2Start:version===3?v3Start:storyStart,...(version>=3?{workshop:newWorkshop()}:{}),...(version===4?{story:newStory()}:{}),step:0,collected:[],activated:[],scrap:0,upgrades:0,ending:'',visit:null,records:{}}; }
+export function newExpedition(mission:unknown,difficulty:unknown,region:unknown):Progress{
+  const mode=mission==='free'?'exploration':'story';
+  const progress=newProgress(mission==='mechanical'||mission==='free'?3:4);
+  progress.field=readField({mode,difficulty})??{mode,difficulty:'standard'};
+  if(mission==='free'){
+    const district=typeof region==='number'&&Number.isInteger(region)?freeDistricts[region]:undefined;
+    progress.chapter=district??freeDistricts[0];
+    progress.activated=['lab-fuse','craft-airframe'];
+    progress.workshop!.gear.push('scanner');
+  }
+  return progress;
+}
 export function newPlayer(x=0):Player {
   return {x,y:0,z:spawn[2],yaw:Math.PI,speed:0,battery:100,grounded:true,motion:'idle',expression:0,color:0,action:'',actionTime:0,vehicle:false,online:true,cargo:false,race:null};
 }
@@ -336,7 +349,7 @@ export function disembark(progress:Progress,player:Player,units:Iterable<Player>
 function relocate(all:Iterable<Player>,progress:Progress){
   let slot=0;
   for(const member of all) {
-    const appearance={color:member.color,expression:member.expression,online:member.online,ready:member.ready,battery:batteryCapacity(progress),finish:member.finish,style:member.style};
+    const appearance={color:member.color,expression:member.expression,online:member.online,ready:member.ready,battery:batteryCapacity(progress),finish:member.finish,style:member.style,name:member.name};
     delete member.ride;
     Object.assign(member,newPlayer(slot++*.85),appearance);
   }

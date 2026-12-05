@@ -1,4 +1,4 @@
-import { readStyle } from './appearance.js';
+import { callsign, readStyle } from './appearance.js';
 import { tickFootball } from './workshop.js';
 import { Physics, checkpointPlayer, fixedStep } from './physics.js';
 import { act, cleanDrive, cooperativeDrive, disembark, loadProgress, locationChapter, neutral, tickRace } from './rules.js';
@@ -51,6 +51,7 @@ export class LocalExpedition {
     const message=data as Record<string,unknown>;
     if(type==='appearance'){
       member.player.style=readStyle(message.style);
+      if(message.name!==undefined)member.player.name=callsign(message.name);
       const color=Number(message.color),expression=Number(message.expression);
       if(Number.isInteger(color)&&color>=0&&color<4)member.player.color=color;
       if(Number.isInteger(expression)&&expression>=0&&expression<9)member.player.expression=expression;

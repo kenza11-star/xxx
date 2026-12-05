@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#171d1b">
+  <meta name="theme-color" content="#101216">
   <meta name="description" content="A miniature-world adventure for one to four little units.">
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
@@ -12,24 +12,28 @@
 </head>
 <body>
   <canvas id="world" aria-label="Little Units 3D world"></canvas>
-  <div id="shade"></div>
   <main id="title">
-    <div class="title-layout">
-      <div class="title-wordmark"><span class="brand-eye" aria-hidden="true"></span><h1>Little<br>Units</h1></div>
-      <nav class="route-menu" aria-label="Main menu">
-        <button id="play" data-action="play" disabled><i class="ui-icon triangle" aria-hidden="true"></i>Play</button>
-        <button id="continue" data-action="continue" disabled><i class="ui-icon return" aria-hidden="true"></i>Continue</button>
-        <button data-panel="worlds"><i class="ui-icon grid" aria-hidden="true"></i>Worlds</button>
-        <button data-panel="multiplayer"><i class="ui-icon link" aria-hidden="true"></i>Multiplayer</button>
-      </nav>
-      <nav class="system-menu" aria-label="Game options">
-        <button data-panel="customize">Customize</button>
-        <button data-panel="settings">Settings</button>
-        <button data-panel="credits">Credits</button>
-        <button data-panel="story">Chapters and saves</button>
-      </nav>
+    <h1 class="wordmark">Little Units</h1>
+    <div class="opening-story">
+      <p id="opening-location">The Workshop</p>
+      <div class="opening-actions">
+        <button id="continue" class="primary" data-action="continue" disabled><span data-symbol="play"></span>Continue</button>
+        <button id="play" class="primary" data-action="play" disabled><span data-symbol="play"></span>Play</button>
+      </div>
     </div>
-    <div class="title-caption"><span>The Workshop</span><span id="release-id"></span></div>
+    <footer class="opening-dock">
+      <nav aria-label="Main menu">
+        <button data-panel="worlds"><span data-symbol="worlds"></span>Worlds</button>
+        <button data-panel="multiplayer"><span data-symbol="team"></span>Multiplayer</button>
+        <button data-panel="customize"><span data-symbol="robot"></span>Customize</button>
+        <button data-panel="settings"><span data-symbol="settings"></span>Settings</button>
+      </nav>
+      <nav class="opening-utilities" aria-label="Game options">
+        <button data-panel="story">Chapters and saves</button>
+        <button data-panel="credits">Credits</button>
+        <span id="release-id"></span>
+      </nav>
+    </footer>
   </main>
 
   <section id="hud" aria-label="Game HUD" hidden>
@@ -41,16 +45,18 @@
         <div class="battery"><span class="battery-icon"></span><meter id="battery" min="0" max="100" value="100" aria-label="Battery"></meter><span id="battery-value">100%</span></div>
       </div>
       <div class="hud-tools">
+        <button id="minimap" data-panel="map" aria-label="Open minimap" hidden><svg id="mini-plan" aria-hidden="true"></svg></button>
+        <div class="field-shortcuts">
         <button class="squad" id="squad" data-panel="lobby" aria-label="Room lobby" hidden></button>
-        <button data-panel="map" aria-label="World map" title="World map (M)">⌖</button>
-        <button data-panel="journal" aria-label="Mission journal" title="Mission journal (J)">☷</button>
-        <button data-panel="inventory" aria-label="Inventory" title="Inventory (I)">▤</button>
-        <button data-panel="pause" aria-label="Pause"><span class="pause-symbol" aria-hidden="true"></span></button>
+        <button data-panel="map" aria-label="World map" title="World map (M)"><span data-symbol="map"></span></button>
+        <button data-panel="journal" aria-label="Mission journal" title="Mission journal (J)"><span data-symbol="journal"></span></button>
+        <button data-panel="inventory" aria-label="Inventory" title="Inventory (I)"><span data-symbol="bag"></span></button>
+        <button data-panel="pause" aria-label="Pause"><span data-symbol="pause"></span></button>
+        </div>
       </div>
     </div>
     <div class="region-card" id="region-card" hidden><div class="eyebrow" id="region-tag"></div><strong id="region-name"></strong><span id="region-sub"></span></div>
     <div class="toast" id="toast" role="status" hidden></div>
-    <button id="minimap" data-panel="map" aria-label="Open minimap" hidden><svg id="mini-plan" aria-hidden="true"></svg></button>
     <div id="race-hud" hidden></div>
 
     <div class="prompt" id="prompt" hidden><kbd id="action-key">E</kbd><div><strong id="action-label"></strong><small id="action-name"></small></div></div>
@@ -61,10 +67,10 @@
       <div id="touch-zoom" role="slider" tabindex="0" aria-label="Swipe up or down to zoom" aria-orientation="vertical" aria-valuemin="3.1" aria-valuemax="10" aria-valuenow="6.5">+<span></span>−</div>
       <div id="joystick" role="group" aria-label="Movement joystick"><div id="stick"></div></div>
       <div class="touch-tools">
-        <button id="touch-sprint" aria-label="Sprint">RUN</button>
-        <button id="touch-equipment" data-action="equipment" aria-label="Use equipped item">∪</button>
-        <button id="touch-action" data-action="interact" aria-label="Interact">ACT</button>
-        <button id="touch-jump" aria-label="Jump">↑</button>
+        <button id="touch-sprint" aria-label="Sprint"><span data-symbol="sprint"></span></button>
+        <button id="touch-equipment" data-action="equipment" aria-label="Use equipped item"><span data-symbol="magnet"></span></button>
+        <button id="touch-action" data-action="interact" aria-label="Interact"><span data-symbol="hand"></span></button>
+        <button id="touch-jump" aria-label="Jump"><span data-symbol="jump"></span></button>
       </div>
     </div>
   </section>
@@ -75,14 +81,13 @@
   </section>
   <div id="photo-bar" hidden><button data-action="photo-save" id="photo-save">Save photo</button><button data-action="photo-exit">Exit photo mode</button></div>
   <div id="overlay" hidden>
-    <section class="workspace" id="panel" role="dialog" aria-modal="true" aria-labelledby="panel-title">
-      <header class="workspace-header"><button id="close" data-action="close" aria-label="Close"><span aria-hidden="true">‹</span></button><div><div id="panel-tag" class="eyebrow"></div><h2 id="panel-title"></h2></div><span class="workspace-mark" aria-hidden="true"></span></header>
-      <div class="workspace-body"><aside id="screen-rail"></aside><div id="panel-content"></div></div>
+    <section id="panel" role="dialog" aria-modal="true" aria-labelledby="panel-title">
+      <header class="screen-heading"><button id="close" data-action="close" aria-label="Close"><span data-symbol="back"></span></button><h2 id="panel-title"></h2></header>
+      <div id="panel-content"></div>
     </section>
   </div>
-  <div id="loading-screen" role="status"><div class="loading-mark"><span class="brand-eye" aria-hidden="true"></span><strong>Little Units</strong><p id="boot">Waking up the workshop…</p><i aria-hidden="true"></i></div></div>
+  <div id="loading-screen" role="status"><div class="loading-mark"><strong>Little Units</strong><div class="loading-track"><i aria-hidden="true"></i></div><p id="boot">Waking up the workshop…</p></div></div>
   <template id="multiplayer-template">
-    <p>Start an expedition for up to four units, or enter a room code from a friend.</p>
     <label>Server address <input id="server-address" type="url" placeholder="http://192.168.1.2:2567" autocomplete="off" spellcheck="false"></label>
     <div class="panel-row"><button class="primary" data-action="host">Create room</button><button data-action="resume-room" id="resume-room" hidden>Resume room</button><button data-action="reconnect" id="reconnect" hidden>Reconnect</button></div>
     <form id="join-form" novalidate class="panel-row"><label class="grow">Room code <input id="room-code" autocomplete="off" maxlength="24" placeholder="Enter code" required spellcheck="false"></label><button type="submit">Join room</button></form>

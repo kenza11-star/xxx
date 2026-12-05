@@ -2,9 +2,12 @@ import { prepareWorkshop } from './workshop-art.js';
 declare const __GAME_RELEASE__: {version:string;revision:string};
 import { factoryPaint, preset, readPaint, studioMarkup } from './studio.js';
 import type { Paint } from './studio.js';
-import { layoutFor, screenRail } from './interface.js';
-import { CraftUi } from './craft-ui.js';
-import { quantity } from '../shared/crafting.js';
+import { callsign } from '../shared/appearance.js';
+import { layoutFor } from './interface.js';
+import { icon, mountIcons } from './icons.js';
+import { CraftUi, itemImage } from './craft-ui.js';
+import { itemNames, quantity } from '../shared/crafting.js';
+import type { Item } from '../shared/crafting.js';
 import { copyWorld, importWorld, makeWorld, worldName } from './worlds.js';
 import type { World } from './worlds.js';
 import { difficulties, freeField, modes } from '../shared/world-mode.js';
@@ -24,17 +27,18 @@ import { FrameClock } from './frame-rate.js';
 import './style.css';
 
 installGameUi();
+mountIcons(document);
 import type { Room } from 'colyseus.js';
 import { allStations, campaignChapters, challengeKinds, chapters, colors, emotes, expressions, finales, raceRoute, regions, stationsFor, v2Notes } from '../shared/campaign.js';
 import type { Station } from '../shared/campaign.js';
-import { act, atCheckpoint, batteryCapacity, cooperativeDrive, liveStations, goal, loadProgress, locationChapter, nearby, neutral, newPlayer, newProgress, restartStory, stationPosition, travelChapters, tickRace } from '../shared/rules.js';
+import { act, atCheckpoint, batteryCapacity, cooperativeDrive, liveStations, goal, loadProgress, locationChapter, nearby, neutral, newExpedition, newPlayer, newProgress, restartStory, stationPosition, travelChapters, tickRace } from '../shared/rules.js';
 import type { Action, Drive, Player, Progress } from '../shared/rules.js';
 import { checkpointPlayer, fixedStep, initPhysics, Physics } from '../shared/physics.js';
 import { loadRobot } from './robot.js';
 import { View } from './view.js';
 import { Input } from './input.js';
 import { deleteWorld, prefsRead, readSave, readWorlds, soloSlots, writeSave, writeWorld } from './storage.js';
-import type { Prefs, SoloSlot } from './storage.js';
+import type { NearbySaveSlot, Prefs, SoloSlot } from './storage.js';
 import { audioFrame, audioOn, audioVolume, cue } from './audio.js';
 
 const el=<T extends HTMLElement=HTMLElement>(id:string)=>document.getElementById(id) as T;
@@ -46,17 +50,18 @@ const prefs=prefsRead();
 let appliedPaint=readPaint({...prefs});
 try{const raw=localStorage.getItem('lu:chassis');if(raw)appliedPaint=readPaint(JSON.parse(raw));}catch{ /* Start with the previous display settings. */ }
 let studioPaint:Paint={...appliedPaint};
+let studioTab='shell';
 const tr=(value:string)=>translator(value,prefs.language);
 const android=import.meta.env.MODE==='android';
 const remoteDefault=(import.meta.env.VITE_MULTIPLAYER_URL as string|undefined) ||
   (android?'':import.meta.env.DEV?location.protocol+'//'+location.hostname+':2567':location.origin);
 const verbs:Record<Station['verb'],string>={talk:'Talk',use:'Use',magnet:'Magnet',pulse:'Pulse',plate:'Close circuit',collect:'Recover',choose:'Choose',race:'Start race',build:'Fabricate',vehicle:'Drive',repair:'Repair',climb:'Climb',rest:'Rest',push:'Push',carry:'Pick up',deliver:'Insert battery'};
 const keyLabel:Record<string,string>={KeyE:'E',KeyF:'F',Enter:'Enter',Space:'Space',KeyQ:'Q',KeyX:'X'};
-const panelTitles:Record<string,[string,string]>={
-  worlds:['Local saves','Worlds'], 'world-new':['Worlds','Create world'], 'world-rename':['Worlds','Rename world'], 'world-delete':['Worlds','Delete world'],
-  lobby:['Squad','Room lobby'], craft:['Fabrication','Crafting'], credits:['Credits','Little Units'], pause:['Expedition','Paused'],settings:['System setup','Settings'],multiplayer:['Expedition network','Multiplayer'],map:['House survey','World map'],
-  journal:['Mission records','Journal'],inventory:['Equipment bay','Inventory'],customize:['Display calibration','Customize'],emotes:['Short-range comms','Signals'],
-  workshop:['Equipment','Workshop'],garage:['Equipment','Vehicle garage'],help:['Field manual','Controls'],choice:['Final decision','The network'],ending:['Campaign complete','Homecoming'],overwrite:['Solo checkpoint','New expedition'], story:['Campaign','Chapters and saves'], dialogue:['Conversation','Dialogue'], gallery:['Field records','Archive and achievements'], 'replay-result':['Chapter replay','Chapter complete'],
+const panelTitles:Record<string,string>={
+  worlds:'Worlds', 'world-new':'Create world', 'world-rename':'Rename world', 'world-delete':'Delete world',
+  lobby:'Room lobby', craft:'Crafting', credits:'Little Units', pause:'Paused',settings:'Settings',multiplayer:'Multiplayer',map:'World map',
+  journal:'Journal',inventory:'Inventory',customize:'Customize',emotes:'Signals',
+  workshop:'Workshop',garage:'Vehicle garage',help:'Controls',choice:'The network',ending:'Homecoming',overwrite:'New expedition', story:'Chapters and saves', dialogue:'Dialogue', gallery:'Archive and achievements', 'replay-result':'Chapter complete',
 };
 let view:View,physics:Physics;
 let ready=false;
@@ -80,6 +85,7 @@ const waypoints=new Map<number,readonly [number,number]>();
 let mapFilter:Filter='all';
 let mapLevel:'all'|'ground'|'upper'='all';
 const mapCamera={x:0,z:0,zoom:1};
+let mapAnimation=0;
 let mapDrag:{id:number;x:number;y:number;changed:boolean}|undefined;
 let mapClock=0;
 let replay:{chapter:number;elapsed:number}|null=null;
@@ -120,6 +126,8 @@ let coopMessage='';
 let latency:number|undefined;
 let pingNext=0,pingSent=0,pingSerial=0;
 let roomDifficulty:Difficulty='standard';
+let roomMission='story',roomDistrict=0;
+let playerName=callsign(localStorage.getItem('lu:player-name'));
 let lobbySignature='';
 let canConfigureRoom=false;
 let nearbyMode:'wifi'|'bluetooth'|'online'='wifi';
@@ -164,6 +172,7 @@ function refreshLanguage(){
   translateTree(el('hud'),tr,true);
   translateTree(el('photo-bar'),tr);
   translateTree(el('cinematic'),tr);
+  document.body.classList.toggle('reduce-motion',prefs.reducedMotion);
   if(!title){hud();const region=regions[chapters[locationChapter(progress)].region];text('region-name',region.name);text('region-sub',region.subtitle);}
 }
 function notify(value:string) {
@@ -228,8 +237,9 @@ function hud() {
   text('mission-step',freeField(progress.field)||progress.ending?'':(progress.step+1)+'/'+chapter.steps.length);
   document.body.classList.toggle('driving',player.vehicle);
   button('touch-jump').setAttribute('aria-label',tr(player.ride?.kind==='drone'||player.ride?.kind==='aircraft'?'Climb':player.vehicle?'Brake':'Jump'));
-  text('touch-sprint',player.vehicle?'BOOST':'RUN');
-  text('touch-action',kick?'KICK':player.vehicle&&!location?'EXIT':location?location.verb==='pulse'?'PULSE':location.verb==='magnet'?'PULL':'ACT':'ACT');
+  setActionIcon('touch-jump',player.vehicle&&player.ride?.kind!=='drone'&&player.ride?.kind!=='aircraft'?'brake':'jump');
+  button('touch-sprint').setAttribute('aria-label',tr(player.vehicle?'Boost':'Sprint'));
+  setActionIcon('touch-action',player.vehicle&&!location?'door':location?.verb==='pulse'?'pulse':location?.verb==='magnet'?'magnet':'hand');
   button('touch-action').disabled=!verb;
   renderHotbar();
   hide('squad',!multiplayer);
@@ -267,6 +277,7 @@ async function persist(manual=false) {
 }
 function applyPrefs<K extends keyof Prefs>(key:K,value:Prefs[K]) {
   prefs[key]=value;
+  if(key==='reducedMotion')document.body.classList.toggle('reduce-motion',prefs.reducedMotion);
   try { localStorage.setItem('lu:prefs',JSON.stringify(prefs)); }
   catch { /* Keep settings for the current tab when persistent storage is unavailable. */ }
   document.body.classList.toggle('left-hand',prefs.leftHand);
@@ -398,15 +409,19 @@ function interact(){
 const values=(labels:readonly string[])=>labels.map((label,i)=>[i,label] as const);
 const prefPicker=(label:string,key:keyof Prefs,options:readonly (readonly [string|number,string])[])=>picker(label,key,options,String(prefs[key]),'data-pref="'+key+'"');
 const hotbar=['Magnet','Pulse','Energy cell','Repair module','Field kit','Crafting','Inventory','World map','Signals'];
-const symbols=['∪','ϟ','▣','✚','◇','⊞','▤','⌖','◌'];
+const symbols=['magnet','pulse','battery','repair','kit','grid','bag','map','signal'];
+function setActionIcon(id:string,symbol:string){
+  const control=el(id);
+  if(control.dataset.iconName!==symbol){control.dataset.iconName=symbol;control.innerHTML=icon(symbol);}
+}
 function renderHotbar(){
   const stock=progress.workshop;
   const cell=stock?quantity(stock,'e'):0,repair=stock?quantity(stock,'r'):0;
   const key=[equipped,cell,repair,prefs.language].join('/');
   if(key===lastHotbar)return;
   lastHotbar=key;
-  el('hotbar').innerHTML=hotbar.map((name,index)=>'<button data-hotbar="'+index+'" aria-label="'+safe(tr('Select')+' '+tr(name))+'" aria-pressed="'+(index===equipped)+'"><span aria-hidden="true">'+symbols[index]+'</span><small>'+(index===2?cell:index===3?repair:index+1)+'</small></button>').join('');
-  const action=button('touch-equipment');action.setAttribute('aria-label',tr('Use equipped item')+' · '+tr(hotbar[equipped]));action.textContent=symbols[equipped];
+  el('hotbar').innerHTML=hotbar.map((name,index)=>'<button data-hotbar="'+index+'" aria-label="'+safe(tr('Select')+' '+tr(name))+'" aria-pressed="'+(index===equipped)+'"><span aria-hidden="true">'+icon(symbols[index])+'</span><small>'+(index===2?cell:index===3?repair:index+1)+'</small></button>').join('');
+  const action=button('touch-equipment');action.setAttribute('aria-label',tr('Use equipped item')+' · '+tr(hotbar[equipped]));setActionIcon('touch-equipment',symbols[equipped]);
 }
 function useEquipment(){
   if(title||panel||!!film()||photo)return;
@@ -427,13 +442,15 @@ function drawMap(mini=false){
   return drawSurvey({chapter,progress,players:[player,...others.values()],time:worldTime,cells:survey.get(chapter)??new Set(),
     filter:mini?'all':mapFilter,level:mini?'all':mapLevel,tracking:trackedStation,waypoint:waypoints.get(chapter),names:tr});
 }
+const mapView=()=>{
+  const span=40/mapCamera.zoom;
+  return [mapCamera.x-span/2,mapCamera.z-span*.4,span,span*.8];
+};
 function redrawMap(){
-  const svg=el<HTMLElement>('survey-plan');
-  if(svg){
-    const span=40/mapCamera.zoom;
-    svg.setAttribute('viewBox',[mapCamera.x-span/2,mapCamera.z-span*.4,span,span*.8].join(' '));
-    svg.innerHTML=drawMap();
-  }
+  const svg=document.getElementById('survey-plan');
+  if(!svg)return;
+  svg.innerHTML=drawMap();
+  if(!mapAnimation)svg.setAttribute('viewBox',mapView().join(' '));
 }
 function mapMarkup(){
   const region=regions[displayedRegions[mapRegion]],current=locationChapter(progress);
@@ -441,15 +458,16 @@ function mapMarkup(){
   const unlocked=progress.ending||freeField(progress.field);
   const revealed=survey.get(same?current:travelChapters(progress.chapter)[mapRegion])?.size??0;
   const stations=same?liveStations(progress,worldTime).filter(site=>!site.secret&&['race','repair','vehicle','rest'].includes(site.verb)):[];
-  return '<nav class="map-links">'+displayedRegions.map((id,i)=>'<button data-map="'+i+'" aria-pressed="'+(i===mapRegion)+'">'+safe(regions[id].name.replace('The ',''))+'</button>').join('')+'</nav>'+
+  return '<section class="atlas"><nav class="atlas-regions">'+displayedRegions.map((id,i)=>'<button data-map="'+i+'" style="--district:url('+districtPreview(id)+')" aria-pressed="'+(i===mapRegion)+'"><span>'+safe(regions[id].name.replace('The ',''))+'</span></button>').join('')+'</nav>'+
     '<div class="map-wrap"><svg id="survey-plan" role="img" aria-label="'+safe(region.name)+' floor plan" viewBox="-20 -16 40 32">'+drawMap()+'</svg>'+
     '<div class="map-tools"><button data-map-scale="in" aria-label="Zoom in">+</button><button data-map-scale="out" aria-label="Zoom out">−</button><button data-map-scale="reset">Reset</button></div></div>'+
-    '<div class="screen-tabs">'+filters.map(filter=>'<button data-map-filter="'+filter+'" aria-pressed="'+(filter===mapFilter)+'">'+safe(tr(filter))+'</button>').join('')+'</div>'+
-    '<div class="screen-tabs map-levels">'+([['all','All levels'],['ground','Ground level'],['upper','Upper level']] as const).map(([level,label])=>'<button data-map-level="'+level+'" aria-pressed="'+(mapLevel===level)+'">'+safe(tr(label))+'</button>').join('')+'</div>'+
+    '<aside class="atlas-legend"><h3>'+safe(tr(region.name))+'</h3><div class="screen-tabs">'+filters.map(filter=>'<button data-map-filter="'+filter+'" aria-pressed="'+(filter===mapFilter)+'">'+safe(tr(filter))+'</button>').join('')+'</div>'+
+    '<div class="screen-tabs">'+([['all','All levels'],['ground','Ground level'],['upper','Upper level']] as const).map(([level,label])=>'<button data-map-level="'+level+'" aria-pressed="'+(mapLevel===level)+'">'+safe(tr(label))+'</button>').join('')+'</div>'+
     '<p>'+safe(tr(revealed?'Tap the map to set a waypoint. Drag to pan.':'Unsurveyed district. Markers appear as you explore.'))+'</p>'+
     '<div class="panel-row"><button data-action="clear-waypoint">Clear waypoint</button><button data-track="">Track objective</button>'+
     (unlocked&&!same?'<button data-action="travel">Travel to '+safe(region.name.replace(/^The /,''))+'</button>':'')+'</div>'+
-    (stations.length?'<div class="map-links">'+stations.map(site=>'<button data-track="'+site.id+'">'+safe(tr(site.label))+'</button>').join('')+'</div>':'');
+    (stations.length?'<div class="map-links">'+stations.map(site=>'<button data-track="'+site.id+'">'+safe(tr(site.label))+'</button>').join('')+'</div>':'')+'</aside></section>';
+
 }
 function surveyFrame(dt:number){
   mapClock+=dt;if(mapClock<.2)return;mapClock=0;
@@ -466,48 +484,54 @@ function surveyFrame(dt:number){
     mini.innerHTML=drawMap(true);
   }
 }
+const districtPreview=(region:string)=>'/assets/districts/'+region+'.webp';
 function worldCard(world:World){
   const hours=Math.floor(world.seconds/3600),minutes=Math.floor(world.seconds/60)%60;
   const labels=world.progress.field;
+  const region=chapters[locationChapter(world.progress)].region,sector=regions[region].name;
   const visited=new Set(Object.keys(world.survey??{}).map(key=>chapters[Number(key)]?.region).filter(Boolean)).size;
-  const sector=regions[chapters[locationChapter(world.progress)].region].name;
   const last=world.played?new Intl.DateTimeFormat(prefs.language,{dateStyle:'medium'}).format(world.played):tr('Unplayed');
-  return '<article class="world-row">'+(world.thumbnail?'<img alt="" src="'+safe(world.thumbnail)+'">':'<div class="world-thumb">'+safe(tr(sector))+'</div>')+
-    '<div class="world-meta"><strong>'+safe(world.name)+'</strong><span>'+safe(tr(labels?.mode??'story'))+' · '+safe(tr(labels?.difficulty??'standard'))+' · '+safe(tr(sector))+' · '+last+'</span>'+
-    '<small>'+hours+' h '+minutes+' min · '+visited+' '+tr('districts visited')+' · '+(world.progress.story?.completed.length??0)+' '+tr('chapters complete')+'</small></div>'+
+  const finished=world.progress.story?.completed.length??0;
+  return '<article class="world-feature"><figure><img alt="" src="'+safe(world.thumbnail||districtPreview(region))+'"><figcaption>'+safe(tr(sector))+'</figcaption></figure>'+
+    '<div class="world-meta"><h3>'+safe(world.name)+'</h3><div class="world-tags"><span>'+safe(tr(labels?.mode??'story'))+'</span><span>'+safe(tr(labels?.difficulty??'standard'))+'</span><span>'+safe(tr('Solo save'))+'</span></div>'+
+    '<progress max="10" value="'+finished+'" aria-label="'+safe(tr('Chapters complete'))+'"></progress><small>'+finished+' / 10 '+safe(tr('chapters complete'))+' · '+visited+' '+safe(tr('districts visited'))+'</small>'+
+    '<dl><div><dt>Playtime</dt><dd>'+hours+' h '+minutes+' min</dd></div><div><dt>Last played</dt><dd>'+last+'</dd></div></dl>'+
     '<div class="world-actions">'+[['open','Open'],['rename','Rename'],['duplicate','Duplicate'],['export','Export'],['delete','Delete']].map(([action,label])=>
-      '<button '+(action==='open'?'class="primary" ':'')+'data-world-action="'+action+'" data-world-id="'+world.id+'">'+label+'</button>').join('')+'</div></article>';
+      '<button '+(action==='open'?'class="primary" ':'')+'data-world-action="'+action+'" data-world-id="'+world.id+'">'+label+'</button>').join('')+'</div></div></article>';
 }
 function renderPanel(){
-  const rail=screenRail(panel,tr,title);
-  el('screen-rail').innerHTML=rail;
-  hide('screen-rail',!rail);
   drawPanel();
   translateTree(el('panel-content'),tr);
+  mountIcons(el('panel-content'));
 }
 function drawPanel(){
   const content=el('panel-content');
   el('close').setAttribute('aria-label',tr('Close'));
   hide('close',panel==='replay-result');
-  const [tag,heading]=panelTitles[panel];
-  text('panel-tag',tag);text('panel-title',panel==='ending'&&progress.ending?endingInfo().title:heading);
+  const heading=panelTitles[panel];
+  text('panel-title',panel==='ending'&&progress.ending?endingInfo().title:heading);
   const makeButton=(name:string,actName:string,primary=false)=>'<button '+(primary?'class="primary" ':'')+'data-action="'+actName+'">'+name+'</button>';
   const nav=(name:string,id:string)=>'<button data-panel="'+id+'">'+name+'</button>';
   if(panel==='worlds'){
-    content.innerHTML='<div class="panel-row">'+nav('Create world','world-new')+
-      makeButton('Import world','world-import-file')+'<input type="file" id="world-import" accept=".json,application/json" hidden></div>'+
+    content.innerHTML='<div class="world-toolbar">'+nav('Create world','world-new')+makeButton('Import world','world-import-file')+
+      nav('Chapters and saves','story')+'<input type="file" id="world-import" accept=".json,application/json" hidden></div>'+
       '<p class="form-status" role="status">'+safe(tr(worldNotice))+'</p>'+
-      ([...worlds.values()].sort((a,b)=>(b.played||b.created)-(a.played||a.created)).map(worldCard).join('')||'<p>Create a world to keep its own progress. Earlier saves are available in Chapters and saves.</p>')+
-      '<div class="panel-row">'+nav('Chapters and saves','story')+nav('Multiplayer','multiplayer')+'</div>';
+      ([...worlds.values()].sort((a,b)=>(b.played||b.created)-(a.played||a.created)).map(worldCard).join('')||
+      '<div class="world-empty" style="--district:url(/assets/districts/workshop.webp)"><div><h3>Your worlds</h3><p>Create a world to keep its own progress. Earlier saves are available in Chapters and saves.</p></div></div>');
     return;
   }
   if(panel==='world-new'){
-    content.innerHTML='<div class="world-form"><section class="settings-grid"><label>World name <input id="world-name" type="text" maxlength="48" value="'+safe(draft.name)+'" autocomplete="off"></label>'+
-      picker('Mode','world-mode',modes.map(mode=>[mode,mode]),draft.mode)+picker('Difficulty','world-difficulty',difficulties.map(level=>[level,level]),draft.difficulty)+
+    const modeNames:Record<WorldMode,string>={story:'Play the ten-chapter campaign.',sandbox:'Build and explore with district travel available.',creative:'Build and craft without spending materials.',exploration:'Explore with a survey scanner from the start.'};
+    const difficultyNotes:Record<Difficulty,string>={relaxed:'Lighter battery drain in hazards.',standard:'Standard battery drain in hazards.',hard:'Hazards drain your battery faster.'};
+    const region=displayedRegions[draft.mode==='story'?0:draft.region];
+    content.innerHTML='<div class="world-builder"><figure><img src="'+districtPreview(region)+'" alt=""><figcaption>'+safe(tr(regions[region].name))+'</figcaption></figure>'+
+      '<div class="builder-controls"><label>World name <input id="world-name" type="text" maxlength="48" value="'+safe(draft.name)+'" autocomplete="off"></label>'+
+      '<fieldset><legend>Mode</legend><div class="mode-options">'+modes.map(mode=>'<button data-world-mode="'+mode+'" aria-pressed="'+(draft.mode===mode)+'"><strong>'+safe(tr(mode))+'</strong><small>'+safe(tr(modeNames[mode]))+'</small></button>').join('')+'</div></fieldset>'+
+      '<section class="builder-options">'+picker('Difficulty','world-difficulty',difficulties.map(level=>[level,level]),draft.difficulty)+
       (draft.mode==='story'?'':picker('Starting district','world-region',displayedRegions.map((id,index)=>[index,regions[id].name]),draft.region))+
-      picker('Starting inventory','world-inventory',[['standard','Standard kit'],['supplies','Extra materials']],draft.inventory)+
-      '</section><aside class="world-summary"><h3>'+safe(tr(draft.mode))+'</h3><p>Local world · Authored house layout</p><p>'+safe(tr(regions[displayedRegions[draft.mode==='story'?0:draft.region]].name))+'</p><div class="panel-row">'+makeButton('Create and play','world-create',true)+nav('Back to worlds','worlds')+'</div>'+
-      '<p role="status">'+safe(tr(worldNotice))+'</p></aside></div>';
+      picker('Starting inventory','world-inventory',[['standard','Standard kit'],['supplies','Extra materials']],draft.inventory)+'</section>'+
+      '<p>'+safe(tr(difficultyNotes[draft.difficulty]))+'</p><div class="panel-row">'+makeButton('Create and play','world-create',true)+nav('Back to worlds','worlds')+'</div>'+
+      '<p class="form-status" role="status">'+safe(tr(worldNotice))+'</p></div></div>';
     return;
   }
   if(panel==='world-rename'||panel==='world-delete'){
@@ -520,22 +544,27 @@ function drawPanel(){
   }
   if(panel==='lobby'){
     const team=[player,...others.values()];
-    content.innerHTML='<section class="connection-strip"><strong>'+safe(roomCode)+'</strong><span class="form-status">'+(latency===undefined?tr('Measuring connection…'):latency+' ms')+'</span></section>'+
-      '<ol class="squad-roster">'+Array.from({length:4},(_,i)=>{
+    content.innerHTML='<section class="lobby-stage"><div class="connection-strip"><strong>'+safe(roomCode)+'</strong><span class="form-status">'+(latency===undefined?tr('Measuring connection…'):latency+' ms')+'</span></div>'+
+      '<div class="lobby-space" aria-hidden="true"></div><ol class="squad-roster">'+Array.from({length:4},(_,i)=>{
         const unit=team[i];
-        return '<li><span class="roster-unit" data-color="'+(unit?.color??0)+'" aria-hidden="true"></span><div><strong>'+safe(tr(i===0?'Your unit':unit?'Squad unit':'Empty slot'))+'</strong><small>'+safe(tr(!unit?'Available':!unit.online?'Reconnecting':unit.ready?'Ready':'Not ready'))+'</small></div></li>';
-      }).join('')+'</ol><div class="panel-row">'+makeButton(player.ready?'Set not ready':'Set ready','ready',true)+
-      (roomCode==='Bluetooth'?'':makeButton('Copy room code','copy'))+(room instanceof NearbyRoom?'':makeButton('Copy invitation','invite'))+'</div>'+
-      (canConfigureRoom?'<h3>Host settings</h3><p>'+safe(tr('Difficulty'))+' · '+safe(tr(progress.field?.difficulty??'standard'))+'</p>'+
-      (progress.workshop?'<button data-v3="access" data-id="'+(progress.workshop.access==='team'?'host':'team')+'">'+safe(tr(progress.workshop.access==='team'?'Team can spend':'Host can spend'))+'</button>':''):'')+
-      '<p class="form-status" id="pause-status" role="status"></p>';
+        return '<li data-live="'+Boolean(unit?.online)+'"><div><strong>'+safe(unit?.name||(i===0?tr('Your unit'):unit?tr('Squad unit')+' '+(i+1):tr('Empty slot')))+'</strong><small>'+safe(tr(!unit?'Available':!unit.online?'Reconnecting':unit.ready?'Ready':'Not ready'))+'</small></div></li>';
+      }).join('')+'</ol><div class="lobby-dock"><div class="panel-row">'+
+      (roomCode==='Bluetooth'?'':makeButton('Copy room code','copy'))+(room instanceof NearbyRoom?'':makeButton('Copy invitation','invite'))+'<span>'+safe(tr(chapters[locationChapter(progress)].title))+'</span></div>'+
+      makeButton(player.ready?'Set not ready':'Set ready','ready',true)+'</div>'+
+      (canConfigureRoom?'<details class="lobby-host" '+(content.querySelector('.lobby-host[open]')?'open':'')+'><summary>Host settings</summary><div class="panel-row"><span>'+safe(tr('Difficulty'))+' · '+safe(tr(progress.field?.difficulty??'standard'))+'</span>'+
+      (progress.workshop?'<button data-v3="access" data-id="'+(progress.workshop.access==='team'?'host':'team')+'">'+safe(tr(progress.workshop.access==='team'?'Team can spend':'Host can spend'))+'</button>':'')+'</div></details>':'')+
+      '<p class="form-status" id="pause-status" role="status"></p></section>';
     return;
   }
   if(panel==='multiplayer'){
+    const profile='<label>Player name<input id="player-name" maxlength="20" autocomplete="off" value="'+safe(playerName)+'"></label>';
+    const options='<div class="settings-grid">'+picker('Room difficulty','room-difficulty',difficulties.map(level=>[level,level]),roomDifficulty)+
+      picker('Expedition','room-mission',[['story','Awakening'],['mechanical','Mechanical Rush'],['free','Free exploration']],roomMission)+
+      '<div id="room-district-field"'+(roomMission==='free'?'':' hidden')+'>'+picker('Starting district','room-district',displayedRegions.map((id,index)=>[index,regions[id].name]),roomDistrict)+'</div></div>';
     const tabs='<div class="network-tabs network-tabs-v2">'+(['wifi','bluetooth','online'] as const).filter(link=>link!=='bluetooth'||bluetooth).map(link=>
       '<button data-link="'+link+'" aria-pressed="'+(nearbyMode===link)+'">'+({wifi:'Wi-Fi / hotspot',bluetooth:'Bluetooth',online:'Online'})[link]+'</button>').join('')+'</div>';
     if(localMultiplayer&&nearbyMode!=='online'){
-      content.innerHTML=tabs+
+      content.innerHTML=tabs+profile+options+
         (nearbyMode==='wifi'
           ?'<p>Connect both phones to the same Wi-Fi or hotspot. The host shares its room code from Pause.</p>'
           :'<p>Pair the phones in Android Bluetooth settings before joining. The host creates the room first.</p>')+
@@ -550,8 +579,9 @@ function drawPanel(){
       text('connection-status',coopMessage);
       return;
     }
-    content.replaceChildren(el<HTMLTemplateElement>('multiplayer-template').content.cloneNode(true));
-    el('join-form').insertAdjacentHTML('beforebegin',picker('Room difficulty','room-difficulty',difficulties.map(level=>[level,level]),roomDifficulty));
+    content.innerHTML='<div class="lobby-setup"><figure><p>Start an expedition for up to four units, or enter a room code from a friend.</p></figure><section class="connection-form"></section></div>';
+    content.querySelector('.connection-form')!.append(el<HTMLTemplateElement>('multiplayer-template').content.cloneNode(true));
+    el('join-form').insertAdjacentHTML('beforebegin',profile+options);
     if(localMultiplayer)content.insertAdjacentHTML('afterbegin',tabs);
     const address=el<HTMLInputElement>('server-address');
     address.value=localStorage.getItem('lu:server')||remoteDefault;
@@ -567,14 +597,14 @@ function drawPanel(){
     return;
   }
   if(panel==='replay-result'&&replay){
-    content.innerHTML='<p>'+safe(tr(chapters[replay.chapter].title))+'</p><div class="metrics"><div class="metric">'+replay.elapsed.toFixed(2)+' s</div></div>'+makeButton('Main menu','title',true);
+    content.innerHTML='<p>'+safe(tr(chapters[replay.chapter].title))+'</p><strong class="result-time">'+replay.elapsed.toFixed(2)+' s</strong>'+makeButton('Main menu','title',true);
     return;
   }
   if(panel==='dialogue'&&dialogueSite){
     const chat=conversation(dialogueSite.id);
     if(!chat){content.textContent='';return;}
     const unavailable=!multiplayer&&dialogueSite.id==='story-end'&&!canWaystations(progress.story!,progress.collected);
-    content.innerHTML='<div class="eyebrow">'+safe(chat.speaker)+'</div><p>'+safe(tr(chat.line))+'</p><div class="dialogue-options">'+
+    content.innerHTML='<div class="eyebrow">'+safe(chat.speaker)+'</div><p class="dialogue-copy">'+safe(tr(chat.line))+'</p><div class="dialogue-options">'+
       chat.options.map(([value,label])=>'<button '+(value==='waystations'&&unavailable?'disabled title="Recover the charter and earn FIN’s and UNIT ZERO’s trust" ':'')+'data-dialogue="'+value+'">'+safe(tr(label))+'</button>').join('')+'</div>'+
       (unavailable?'<p class="form-status">The waystations need the charter, FIN’s trust and the unedited archive.</p>':'');
     return;
@@ -600,10 +630,10 @@ function drawPanel(){
     return;
   }
   if(panel==='pause'){
-    content.innerHTML='<p>'+ (multiplayer?'Room '+safe(roomCode)+' · The expedition keeps running.':'Your solo expedition is paused.')+'</p><div class="panel-row">'+
-      makeButton('Resume','close',true)+(multiplayer?(roomCode==='Bluetooth'?'':makeButton('Copy room code','copy')+(room instanceof NearbyRoom?'':makeButton('Copy invitation','invite'))):(replay?'<span>Chapter replay</span>':makeButton('Save checkpoint','save')+makeButton('Load checkpoint','reload')))+
-      '</div><div class="panel-row">'+nav('Settings','settings')+nav('Customize','customize') +nav('Journal','journal')+(multiplayer?nav('Room lobby','lobby'):'')+nav('Chapters','story')+nav('Controls','help')+(progress.workshop?nav('Workshop','workshop')+nav('Vehicle garage','garage'):'')+makeButton('Photo mode','photo')+'</div>'+makeButton('Main menu','title')+
-      '<p class="form-status" id="pause-status" role="status"></p>';
+    content.innerHTML='<div class="pause-primary">'+makeButton('Resume','close',true)+'</div><p>'+ (multiplayer?'Room '+safe(roomCode)+' · The expedition keeps running.':'Your solo expedition is paused.')+'</p><div class="pause-checkpoint">'+
+      (multiplayer?(roomCode==='Bluetooth'?'':makeButton('Copy room code','copy')+(room instanceof NearbyRoom?'':makeButton('Copy invitation','invite'))):(replay?'<span>Chapter replay</span>':makeButton('Save checkpoint','save')+makeButton('Load checkpoint','reload')))+
+      '</div><div class="pause-actions">'+nav('Settings','settings')+nav('Customize','customize') +nav('Journal','journal')+(multiplayer?nav('Room lobby','lobby'):'')+nav('Chapters','story')+nav('Controls','help')+(progress.workshop?nav('Workshop','workshop')+nav('Vehicle garage','garage'):'')+makeButton('Photo mode','photo')+makeButton('Main menu','title')+
+      '</div><p class="form-status" id="pause-status" role="status"></p>';
     return;
   }
   if(panel==='craft'){
@@ -680,16 +710,16 @@ function drawPanel(){
       online:'<label>Server address <input id="settings-server" type="text" inputmode="url" value="'+safe(localStorage.getItem('lu:server')||remoteDefault)+'" spellcheck="false"></label>'+
         makeButton('Save address','server-save')+makeButton('Check connection','server-check')+nav('Open multiplayer','multiplayer')+'<p id="settings-network-status" role="status"></p>',
     };
-    content.innerHTML='<nav class="screen-tabs" aria-label="Settings categories">'+tabs.map(([id,name])=>'<button data-settings-tab="'+id+'" aria-pressed="'+(settingsTab===id)+'">'+name+'</button>').join('')+
+    content.innerHTML='<nav class="settings-tabs" aria-label="Settings categories">'+tabs.map(([id,name])=>'<button data-settings-tab="'+id+'" aria-pressed="'+(settingsTab===id)+'">'+name+'</button>').join('')+
       '</nav><section class="settings-grid">'+sections[settingsTab]+'</section>';
     return;
   }
   if(panel==='customize'){
-    content.innerHTML=studioMarkup(studioPaint,tr,progress.workshop?.gear);
+    content.innerHTML=studioMarkup(studioPaint,tr,studioTab,progress.workshop?.gear);
     return;
   }
   if(panel==='credits'){
-    content.innerHTML='<p>Little Units · '+safe(__GAME_RELEASE__.version)+' · '+safe(__GAME_RELEASE__.revision.slice(0,7))+'</p><p>Original robot model supplied for Little Units. The soundtrack, game scenes and interface were created for this project.</p><p>Surface materials and HDR lighting by Poly Haven under CC0. Typography uses Barlow Condensed, IBM Plex Mono and Inter.</p><p>Built with Three.js, Rapier and Colyseus.</p>';
+    content.innerHTML='<p>Little Units · '+safe(__GAME_RELEASE__.version)+' · '+safe(__GAME_RELEASE__.revision.slice(0,7))+'</p><p>Original robot model supplied for Little Units. The soundtrack, game scenes and interface were created for this project.</p><p>Surface materials and HDR lighting by Poly Haven under CC0. Typography uses Inter.</p><p>Built with Three.js, Rapier and Colyseus.</p>';
     return;
   }
   if(panel==='help'){
@@ -710,10 +740,13 @@ function drawPanel(){
   }
   if(panel==='inventory'){
     const scores=Object.entries(progress.records);
-    content.innerHTML='<section class="cargo-ledger"><div class="metrics"><div class="metric">'+progress.scrap+' SCRAP</div><div class="metric">'+progress.upgrades+'/3 UPGRADES</div></div>'+
-      '<p><strong>Magnet</strong> moves metal cores and weights. <strong>Pulse</strong> powers circuits. Fabricators and repair terminals spend scrap.</p>'+(player.cargo?'<p>Carrying a spare battery.</p>':'')+''+
-      '<div class="panel-row">'+nav('Customize robot','customize')+(progress.workshop?nav('Crafting','craft'):'')+'</div></section><section class="time-ledger"><h3>Race times</h3>'+
-      (scores.length?'<ul>'+scores.map(([key,time])=>'<li>'+safe((allStations().find(site=>key.startsWith(site.id+'-'))?.label??'Circuit')+' / '+key.split('-').at(-1))+' · '+time!.toFixed(2)+' s</li>').join('')+'</ul>':'<p>Find a race flag to set a time.</p>')+'</section>';
+    const items=progress.workshop?Object.entries(itemNames).map(([id,label])=>'<div class="item-slot">'+itemImage(id as Item)+'<strong>'+safe(tr(label))+'</strong><small>'+quantity(progress.workshop!,id as Item)+'</small></div>').join(''):'';
+    content.innerHTML='<div class="equipment-layout"><section><h3>Materials</h3><div class="inventory-grid">'+items+'</div><div class="panel-row">'+
+      (progress.workshop?nav('Crafting','craft')+nav('Workshop','workshop'):'')+nav('Customize robot','customize')+'</div></section><section class="equipment-status"><h3>Equipment</h3>'+
+      '<div class="metrics"><div class="metric">'+progress.scrap+' SCRAP</div><div class="metric">'+progress.upgrades+'/3 UPGRADES</div></div>'+
+      '<p><strong>Magnet</strong> moves metal cores and weights. <strong>Pulse</strong> powers circuits. Fabricators and repair terminals spend scrap.</p>'+
+      (player.cargo?'<p>Carrying a spare battery.</p>':'')+'<details><summary>Race times</summary>'+
+      (scores.length?'<ul>'+scores.map(([key,time])=>'<li>'+safe((allStations().find(site=>key.startsWith(site.id+'-'))?.label??'Circuit')+' / '+key.split('-').at(-1))+' · '+time!.toFixed(2)+' s</li>').join('')+'</ul>':'<p>Find a race flag to set a time.</p>')+'</details></section></div>';
     return;
   }
   if(panel==='emotes'){content.innerHTML='<p>Send a preset signal or change your robot’s pose.</p><div class="panel-row">'+emotes.map((signal,i)=>makeButton(signal,'signal-'+i)).join('')+'</div>';return;}
@@ -723,20 +756,39 @@ function drawPanel(){
 }
 function openPanel(name:string){
   if(!panel) beforePanel=document.activeElement instanceof HTMLElement?document.activeElement:null;
-  if(name==='customize'&&panel!==name)studioPaint={...appliedPaint};
+  if(name==='customize'&&panel!==name){studioPaint={...appliedPaint};studioTab='shell';}
   if(name==='craft'&&panel!==name){craft.reset(atBench(progress,player,locationChapter(progress))?3:2);workshopMessage='';}
-  if(name==='map'){Object.assign(mapCamera,{x:0,z:0,zoom:1});mapRegion=displayedRegions.indexOf(chapters[locationChapter(progress)].region);}
+  const overlay=el('overlay');
+  el('panel').getAnimations().filter(animation=>animation.id==='screen').forEach(animation=>animation.cancel());
+  overlay.inert=false;
+  if(name==='map'){cancelAnimationFrame(mapAnimation);mapAnimation=0;Object.assign(mapCamera,{x:0,z:0,zoom:1});mapRegion=displayedRegions.indexOf(chapters[locationChapter(progress)].region);}
   panel=name;
   el('overlay').dataset.screen=name;
   el('overlay').dataset.layout=layoutFor(name);
   el('title').inert=true;el('hud').inert=true;
   input.clear();renderPanel();hide('overlay',false);
+  if(!prefs.reducedMotion&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
+    const sheet=el('panel');
+    const flight=name==='pause'?'translateX(14px)':'translateY(7px)';
+    const motion=sheet.animate([{opacity:0,transform:flight},{opacity:1,transform:'none'}],{duration:name==='pause'?210:265,easing:'cubic-bezier(.2,.72,.24,1)'});
+    motion.id='screen';
+  }
   (el('close').hidden?el('panel-content').querySelector('button'):el('close'))?.focus();
   if(!title) hud();
 }
 function closePanel(){
   if(!panel) return;
-  panel='';hide('overlay',true);
+  const previous=panel;
+  panel='';
+  const overlay=el('overlay'), sheet=el('panel');
+  sheet.getAnimations().filter(animation=>animation.id==='screen').forEach(animation=>animation.cancel());
+  overlay.inert=true;
+  if(prefs.reducedMotion||matchMedia('(prefers-reduced-motion: reduce)').matches)hide('overlay',true);
+  else{
+    const exit=sheet.animate([{opacity:1,transform:'none'},{opacity:0,transform:previous==='pause'?'translateX(9px)':'translateY(5px)'}],{duration:185,easing:'ease-in',fill:'forwards'});
+    exit.id='screen';
+    exit.onfinish=()=>{hide('overlay',true);exit.cancel();};
+  }
   el('title').inert=false;el('hud').inert=false;
   beforePanel?.focus();beforePanel=null;
   if(!title) hud();
@@ -751,9 +803,9 @@ function setPlayerPaint(){
   player.style={shell:appliedPaint.shell,coating:appliedPaint.coating,badge:appliedPaint.badge};
 }
 function appearance() {
-  if(room)room.send('appearance',{color:appliedPaint.color,expression:appliedPaint.expression,style:appliedPaint});
+  if(room)room.send('appearance',{color:appliedPaint.color,expression:appliedPaint.expression,style:appliedPaint,name:playerName});
 }
-function setRoom(active:Room|NearbyRoom,address:string,generation:number){
+function setRoom(active:Room|NearbyRoom,address:string,generation:number,nearbySave:NearbySaveSlot='nearby'){
   room=active;
   roomCode=active.roomId;
   multiplayer=true;
@@ -785,11 +837,11 @@ function setRoom(active:Room|NearbyRoom,address:string,generation:number){
       const snapshot=JSON.stringify(loadProgress(progress));
       if(snapshot!==nearbySaved) {
         nearbySaved=snapshot;
-        void writeSave(loadProgress(progress),'nearby').catch(()=>{});
+        void writeSave(loadProgress(progress),nearbySave).catch(()=>{});
       }
     }
     others=new Map(Object.entries(frame.players).filter(([id])=>id!==active.sessionId));
-    const signature=JSON.stringify(Object.values(frame.players).map(({color,ready,online})=>[color,ready,online]))+progress.workshop?.access;
+    const signature=JSON.stringify(Object.values(frame.players).map(({color,ready,online,name})=>[color,ready,online,name]))+progress.workshop?.access;
     if(panel==='lobby'&&signature!==lobbySignature)queueMicrotask(()=>{if(panel==='lobby')renderPanel();});
     lobbySignature=signature;
     worldTime=frame.time;
@@ -849,17 +901,18 @@ async function retry(address:string,token:string,generation:number){
 }
 async function connectNearby(host:boolean){
   if(connecting||!ready||nearbyMode==='online')return;
-  const address=host?'':nearbyMode==='wifi'?el<HTMLInputElement>('nearby-code').value.trim():el<HTMLSelectElement>('nearby-device').value;
+  const address=host?'':nearbyMode==='wifi'?el<HTMLInputElement>('nearby-code').value.trim():el<HTMLInputElement>('nearby-device').value;
   if(!host&&nearbyMode==='wifi'&&!/^\d{1,3}(\.\d{1,3}){3}:\d{1,5}\/\d{6}$/.test(address)){
     connectionStatus('nearby-code');return;
   }
   connecting=true;connectionStatus('Connecting…');
   const generation=++rejoinGeneration;
   try {
-    const previous=host?await readSave('nearby').catch(()=>null):null;
-    const joined=await NearbyRoom.open(nearbyMode,host,address,previous??undefined);
+    const nearbySave:NearbySaveSlot=roomMission==='free'?'nearby-free-'+roomDistrict as NearbySaveSlot:roomMission==='mechanical'?'nearby-mechanical':'nearby';
+    const previous=host?await readSave(nearbySave).catch(()=>null):null;
+    const joined=await NearbyRoom.open(nearbyMode,host,address,previous??newExpedition(roomMission,roomDifficulty,roomDistrict));
     if(generation!==rejoinGeneration){void joined.leave();return;}
-    setRoom(joined,'',generation);
+    setRoom(joined,'',generation,nearbySave);
   } catch(error) {
     if(generation===rejoinGeneration)connectionStatus(error instanceof Error?error.message:'nearby-connection');
   } finally {connecting=false;}
@@ -897,7 +950,7 @@ async function connect(kind:'host'|'join'|'resume-room'|'reconnect'){
     const client=new Client(address);
     const joined=kind==='join'?await client.joinById(el<HTMLInputElement>('room-code').value.trim()):
       kind==='reconnect'?await client.reconnect(token):
-        await client.create('expedition',kind==='resume-room'?{resumeKey:localStorage.getItem('lu:expedition:'+address)}:{difficulty:roomDifficulty});
+        await client.create('expedition',kind==='resume-room'?{resumeKey:localStorage.getItem('lu:expedition:'+address)}:{difficulty:roomDifficulty,mission:roomMission,district:roomDistrict});
     localStorage.setItem('lu:server',address);
     setRoom(joined,address,generation);
     connectionStatus('Room '+joined.roomId+' ready.');
@@ -908,10 +961,12 @@ async function connect(kind:'host'|'join'|'resume-room'|'reconnect'){
 document.addEventListener('click',event=>{
   const target=(event.target as Element).closest<HTMLButtonElement>('button');
   if(!target||target.disabled)return;
+  if(target.dataset.studioTab&&panel==='customize'){studioTab=target.dataset.studioTab;renderPanel();el('panel-content').querySelector<HTMLElement>('[data-studio-tab="'+studioTab+'"]')?.focus({preventScroll:true});return;}
   if(target.dataset.paint&&panel==='customize'){
     studioPaint=readPaint({...studioPaint,[target.dataset.paint]:Number(target.dataset.tone)});
     renderPanel();return;
   }
+  if(target.dataset.worldMode){draft.mode=target.dataset.worldMode as WorldMode;renderPanel();el('panel-content').querySelector<HTMLElement>('[data-world-mode="'+draft.mode+'"]')?.focus({preventScroll:true});return;}
   if(target.dataset.presetLoad!==undefined){const saved=preset(Number(target.dataset.presetLoad));if(saved){studioPaint={...saved};renderPanel();}return;}
   if(target.dataset.presetSave!==undefined){try{preset(Number(target.dataset.presetSave),studioPaint);renderPanel();text('studio-status','Preset saved.');}catch{text('studio-status','Could not save this preset.');}return;}
   if(target.dataset.hotbar!==undefined){equipped=Number(target.dataset.hotbar);renderHotbar();return;}
@@ -1050,8 +1105,7 @@ document.addEventListener('click',event=>{
   if(name.startsWith('signal-')){closePanel();perform({id:emotes[Number(name.slice(7))],kind:'emote'});}
 });
 el('panel-content').addEventListener('input',event=>{
-  const target=event.target as HTMLInputElement|HTMLSelectElement;
-  if(target.id==='studio-expression'){studioPaint=readPaint({...studioPaint,expression:Number(target.value)});return;}
+  const target=event.target as HTMLInputElement;
   if(target.id==='craft-split'){craft.stackLimit=Math.max(1,Math.min(64,parseInt(target.value,10)||1));return;}
   if(target.id==='world-import'){
     const file=(target as HTMLInputElement).files?.[0];
@@ -1059,9 +1113,11 @@ el('panel-content').addEventListener('input',event=>{
     return;
   }
   if(target.id==='world-name'&&panel==='world-new')draft.name=target.value;
-  if(target.id==='world-mode'){draft.mode=target.value as WorldMode;renderPanel();return;}
-  if(target.id==='world-region'){draft.region=Number(target.value);return;}
-  if(target.id==='world-difficulty'){draft.difficulty=target.value as Difficulty;return;}
+  if(target.id==='world-region'){draft.region=Number(target.value);renderPanel();return;}
+  if(target.id==='world-difficulty'){draft.difficulty=target.value as Difficulty;renderPanel();return;}
+  if(target.id==='player-name'){playerName=callsign(target.value);try{localStorage.setItem('lu:player-name',playerName);}catch{}return;}
+  if(target.id==='room-mission'){roomMission=target.value;hide('room-district-field',roomMission!=='free');return;}
+  if(target.id==='room-district'){roomDistrict=Number(target.value);return;}
   if(target.id==='room-difficulty'){roomDifficulty=target.value as Difficulty;return;}
   if(target.id==='world-inventory'){draft.inventory=target.value;return;}
   if(target.id==='base-kind'&&Object.hasOwn(modules,target.value)){buildKind=target.value as Module;renderPanel();return;}
@@ -1084,14 +1140,25 @@ el('panel-content').addEventListener('input',event=>{
 el('overlay').addEventListener('click',event=>{if(event.target===el('overlay')&&panel!=='replay-result')closePanel();});
 el('overlay').addEventListener('keydown',event=>{
   if(event.key!=='Tab')return;
-  const elements=[...el('panel').querySelectorAll<HTMLElement>('button:not([disabled]):not([hidden]),input:not([hidden]),select,summary')];
+  const elements=[...el('panel').querySelectorAll<HTMLElement>('button:not([disabled]),input:not([type=hidden]),summary,[tabindex="0"]')].filter(element=>!element.closest('[hidden]')&&element.getClientRects().length>0);
   if(event.shiftKey&&document.activeElement===elements[0]){event.preventDefault();elements.at(-1)?.focus();}
   else if(!event.shiftKey&&document.activeElement===elements.at(-1)){event.preventDefault();elements[0]?.focus();}
 });
 function adjustMap(action:string){
+  cancelAnimationFrame(mapAnimation);mapAnimation=0;
+  const svg=document.getElementById('survey-plan');
+  const from=svg?.getAttribute('viewBox')?.split(' ').map(Number);
   if(action==='reset')Object.assign(mapCamera,{x:0,z:0,zoom:1});
   else mapCamera.zoom=Math.max(1,Math.min(4,mapCamera.zoom*(action==='in'?1.3:1/1.3)));
-  redrawMap();
+  if(!svg||!from||prefs.reducedMotion||matchMedia('(prefers-reduced-motion: reduce)').matches){redrawMap();return;}
+  const to=mapView(),started=performance.now();
+  function move(now:number){
+    const t=Math.min(1,(now-started)/250),weight=1-(1-t)**3;
+    if(!svg!.isConnected||panel!=='map'){mapAnimation=0;return;}
+    svg!.setAttribute('viewBox',to.map((value,i)=>from![i]+(value-from![i])*weight).join(' '));
+    mapAnimation=t<1?requestAnimationFrame(move):0;
+  }
+  mapAnimation=requestAnimationFrame(move);
 }
 const mapInput=el('panel-content');
 let studioDrag:{id:number;x:number}|undefined;
@@ -1126,12 +1193,16 @@ mapInput.addEventListener('drop',event=>{
 mapInput.addEventListener('pointerdown',event=>{
   const svg=(event.target as Element).closest<SVGSVGElement>('#survey-plan');
   if(!svg||event.button!==0)return;
+  cancelAnimationFrame(mapAnimation);mapAnimation=0;
   svg.setPointerCapture(event.pointerId);
   mapDrag={id:event.pointerId,x:event.clientX,y:event.clientY,changed:false};
 });
 mapInput.addEventListener('pointermove',event=>{
   if(!mapDrag||mapDrag.id!==event.pointerId)return;
-  const svg=el<HTMLElement>('survey-plan'),scale=40/(mapCamera.zoom*Math.max(1,svg.clientWidth));
+  const svg=document.querySelector<SVGSVGElement>('#survey-plan');
+  const matrix=svg?.getScreenCTM();
+  if(!matrix)return;
+  const scale=1/matrix.a;
   const dx=event.clientX-mapDrag.x,dz=event.clientY-mapDrag.y;
   if(!mapDrag.changed&&Math.hypot(dx,dz)<5)return;
   mapDrag.changed=true;
@@ -1262,11 +1333,12 @@ function frame(now:number){
       [camera.x,camera.y,camera.z],[direction.x,direction.y,direction.z],region==='garden'&&climate(locationChapter(progress),worldTime,region).weather==='rain');
   }
   if(panel==='customize'){
-    view.renderStudio(draw,{...player,style:studioPaint,color:studioPaint.color,expression:studioPaint.expression});
+    view.renderStudio(draw,{...player,style:studioPaint,color:studioPaint.color,expression:studioPaint.expression},prefs.reducedMotion);
     return;
   }
+  if(panel==='lobby'){view.renderLobby(draw,[player,...others.values()],prefs.reducedMotion);return;}
   if(panel&&['worlds','world-new','map','journal','inventory','workshop','craft','lobby','multiplayer','story','credits','help'].includes(panel))return;
-  view.render(draw,title?now/1000:worldTime+(multiplayer?Math.min(.11,Math.max(0,now-networkFrameAt)/1000):0),progress,player,others,input.radius,input.rotation,input.pitch,title,prefs.fps,trackedStation,prefs.reducedMotion,waypoints.get(locationChapter(progress)),panel==='customize');
+  view.render(draw,title?now/1000:worldTime+(multiplayer?Math.min(.11,Math.max(0,now-networkFrameAt)/1000):0),progress,player,others,input.radius,input.rotation,input.pitch,title,prefs.fps,trackedStation,prefs.reducedMotion,waypoints.get(locationChapter(progress)));
 }
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&ready&&!title&&activeWorld)void persist();});
 async function boot(){

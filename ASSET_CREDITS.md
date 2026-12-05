@@ -36,3 +36,14 @@ Each model is [CC0 from Poly Haven](https://polyhaven.com/license). High and Ult
 - [Pipe Wrench](https://polyhaven.com/a/pipe_wrench)
 - [Plastic Crate 02](https://polyhaven.com/a/plastic_crate_02)
 - [Industrial Caged Sconce](https://polyhaven.com/a/industrial_caged_sconce)
+
+## V5.2 electronics workshop
+
+Four additional Poly Haven models are CC0. Low and Medium use reduced mesh variants where the original permits meaningful simplification. Full-resolution meshes remain available on High and Ultra. Both variants preserve the original PBR texture channels.
+
+- [Wooden Table 02](https://polyhaven.com/a/wooden_table_02)
+- [Classic Laptop](https://polyhaven.com/a/classic_laptop)
+- [Painted Wooden Chair 01](https://polyhaven.com/a/painted_wooden_chair_01)
+- [Potted Plant 02](https://polyhaven.com/a/potted_plant_02)
+
+The item portraits are renders of the original meshes in `src/item-art.ts`. The bench drawer collectible uses the circuit mesh. District pictures are captures of the actual game and world saves display their own saved captures when present. V5.2 uses the credited Inter font.

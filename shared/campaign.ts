@@ -165,7 +165,7 @@ export const v2End=12;
 export const isV2=(chapter:number)=>chapter>=v2Start&&chapter<=v2End;
 export const campaignChapters=(chapter:number):number[]=>isStory(chapter)?[...storyChapters]:isV3(chapter)?[...v3Route]:isV2(chapter)?[8,9,10,11,12]:[0,1,2,3,4,5,6,7];
 export const v2Notes:Record<number,readonly string[]>={
-  8:['Follow the striped lane to PIP.','The blue and orange core sits left of the lane. Pull it onto the copper contacts.','Follow the copper cable to the breaker on the right.','Use the orange hatch at the back wall.'],
+  8:['Follow the striped lane to PIP.','The blue and orange core sits left of the lane. Pull it onto the copper contacts.','Follow the copper cable to the breaker on the right.','Use the blue hatch at the back wall.'],
   9:['Use the lit relay to the left of the entry lane.','Use either the counterweight, TESS near the entry, or a teammate on the right copper contact. Close the left plate.','Use the far vent console to reach the foundation.'],
   10:['Find ASH beside the entry.','Pick up the reserve cell to the left. In co-op another unit can take the second grip. Deliver it to the cradle left of center.','Talk to FIN at the cradle after it wakes.','Go around the pods to the panel on the rear wall.'],
   11:['Find FERN near the first stepping stone.','Use the root grips or jump up the stones on the left to reach the gauge.','Follow the far bank to the blue sluice controls on the right.','Enter the newly opened drain at the rear wall.'],

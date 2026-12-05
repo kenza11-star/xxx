@@ -118,5 +118,45 @@
       "e15fbe8db76a7eec6ad65a01397d6bedafd943b78e9d9ade54f14782bec224b0",
       705412
     ]
+  ],
+  "wooden_table_02": [
+    "wooden_table_02.de5b4e192ef0.glb",
+    "de5b4e192ef0b98d00ddb20cd57ddcd8a7d891146bcf29f46d1843c84f9140c0",
+    154692,
+    [
+      "wooden_table_02.low.d3a0c5d2766a.glb",
+      "d3a0c5d2766af102f439bf3f173a0af4e8f9dda9e92fb7c89a6e5e3c1858dd71",
+      155040
+    ]
+  ],
+  "classic_laptop": [
+    "classic_laptop.336aaf69e3e8.glb",
+    "336aaf69e3e872faf5d6cc007963c5996182554ba95a6bcb41d3a2d4ddf55b05",
+    717668,
+    [
+      "classic_laptop.low.7182b0d9b870.glb",
+      "7182b0d9b870f8c058f8022a46a42b8d1a6cbca21a445945c5a2789a9c48fb61",
+      471152
+    ]
+  ],
+  "painted_wooden_chair_01": [
+    "painted_wooden_chair_01.078156ea2e66.glb",
+    "078156ea2e66c3a5e86b8918d2fe4c231c7dc351d4af9c4fe3e47bf7e2f53ab3",
+    198428,
+    [
+      "painted_wooden_chair_01.low.eca8fc40a5f4.glb",
+      "eca8fc40a5f449503adb7a96533612c27afb2c28366f8c6ee8e8d0d3edef402b",
+      187224
+    ]
+  ],
+  "potted_plant_02": [
+    "potted_plant_02.d14514aa80ad.glb",
+    "d14514aa80ad1fa30138b4874a15448ad5f5607ef70f27785144eec00ebf02d2",
+    2067836,
+    [
+      "potted_plant_02.low.26d6566b7aca.glb",
+      "26d6566b7acafee339ce40e3096c0c1cd2225016b24b7ffc96a0a79ac2eed9da",
+      1086732
+    ]
   ]
 }

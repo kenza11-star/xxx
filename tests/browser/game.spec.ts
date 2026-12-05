@@ -7,6 +7,7 @@ async function pick(page:Page,id:string,value:string){
 
 
 test('solo game starts, advances the workshop objective, saves, loads and works offline',async({page},info)=>{
+  await page.addInitScript(()=>{if(!localStorage.getItem('lu:prefs'))localStorage.setItem('lu:prefs',JSON.stringify({quality:0,volume:0}));});
   const errors:string[]=[];
   page.on('pageerror',error=>errors.push(error.message));
   await page.goto('/');
@@ -267,7 +268,7 @@ test('worlds can be created, captured, renamed, exported, imported and safely de
   await page.getByRole('button',{name:'Worlds',exact:true}).tap();
   await page.getByRole('button',{name:'Create world',exact:true}).tap();
   await page.locator('#world-name').fill('Garden bench');
-  await pick(page,'world-mode','creative');
+  await page.locator('[data-world-mode="creative"]').tap();
   await pick(page,'world-region','3');
   await page.getByRole('button',{name:'Create and play'}).tap();
   await expect(page.locator('#mission-title')).toHaveText('The Backyard');
@@ -284,33 +285,33 @@ test('worlds can be created, captured, renamed, exported, imported and safely de
   await page.getByRole('button',{name:'Pause',exact:true}).tap();
   await page.getByRole('button',{name:'Main menu'}).tap();
   await page.getByRole('button',{name:'Worlds',exact:true}).tap();
-  const garden=page.locator('.world-row').filter({hasText:'Garden bench'});
+  const garden=page.locator('.world-feature').filter({hasText:'Garden bench'});
   await expect(garden.locator('img')).toBeVisible();
   await page.screenshot({animations:'disabled',path:info.outputPath('worlds.png')});
   await garden.getByRole('button',{name:'Rename'}).tap();
   await page.locator('#world-name').fill('Copper Garden');
   await page.getByRole('button',{name:'Save name'}).tap();
-  const copper=page.locator('.world-row').filter({hasText:'Copper Garden'}).first();
+  const copper=page.locator('.world-feature').filter({hasText:'Copper Garden'}).first();
   const download=page.waitForEvent('download');
   await copper.getByRole('button',{name:'Export'}).tap();
   const save=await download;
   const exportPath=info.outputPath('portable-world.json');
   await save.saveAs(exportPath);
   await copper.getByRole('button',{name:'Duplicate'}).tap();
-  await expect(page.locator('.world-row')).toHaveCount(2);
+  await expect(page.locator('.world-feature')).toHaveCount(2);
   const picking=page.waitForEvent('filechooser');
   await page.getByRole('button',{name:'Import world',exact:true}).tap();
   await (await picking).setFiles(exportPath);
-  await expect(page.locator('.world-row')).toHaveCount(3);
-  await page.locator('.world-row').filter({hasText:'(copy)'}).getByRole('button',{name:'Delete',exact:true}).tap();
+  await expect(page.locator('.world-feature')).toHaveCount(3);
+  await page.locator('.world-feature').filter({hasText:'(copy)'}).getByRole('button',{name:'Delete',exact:true}).tap();
   await page.getByRole('button',{name:'Cancel',exact:true}).tap();
-  await expect(page.locator('.world-row')).toHaveCount(3);
-  await page.locator('.world-row').filter({hasText:'(copy)'}).getByRole('button',{name:'Delete',exact:true}).tap();
+  await expect(page.locator('.world-feature')).toHaveCount(3);
+  await page.locator('.world-feature').filter({hasText:'(copy)'}).getByRole('button',{name:'Delete',exact:true}).tap();
   await page.getByRole('button',{name:'Delete world',exact:true}).tap();
-  await expect(page.locator('.world-row')).toHaveCount(2);
+  await expect(page.locator('.world-feature')).toHaveCount(2);
   await page.reload();
   await page.getByRole('button',{name:'Worlds',exact:true}).tap();
-  await expect(page.locator('.world-row')).toHaveCount(2);
+  await expect(page.locator('.world-feature')).toHaveCount(2);
   await context.close();
 });
 
@@ -341,10 +342,14 @@ test('game settings use custom choices and the studio applies a saved chassis wi
   const dialogs:string[]=[];
   page.on('dialog',async dialog=>{dialogs.push(dialog.type());await dialog.dismiss();});
   await page.goto('/');
-  await expect(page.locator('#release-id')).toContainText('5.1');
+  await expect(page.locator('#release-id')).toContainText('5.2');
   await expect(page.locator('#play')).toBeEnabled();
   await page.getByRole('button',{name:'Settings',exact:true}).tap();
   await expect(page.locator('select,input[type="radio"],dialog')).toHaveCount(0);
+  for(const category of ['controls','audio','gameplay','online','graphics']){
+    await page.locator('[data-settings-tab="'+category+'"]').tap();
+    await expect(page.locator('select,input[type="radio"],dialog')).toHaveCount(0);
+  }
   const quality=page.locator('.game-picker').filter({has:page.locator('#quality')}).locator('.picker-trigger');
   await quality.focus();
   await page.keyboard.press('Enter');
@@ -358,8 +363,11 @@ test('game settings use custom choices and the studio applies a saved chassis wi
   await page.getByRole('button',{name:'Customize',exact:true}).tap();
   await expect(page.locator('#studio-orbit')).toBeVisible();
   await page.getByRole('button',{name:'Field green',exact:true}).tap();
+  await page.locator('[data-studio-tab="gear"]').tap();
   await page.getByRole('button',{name:'Scout marker',exact:true}).tap();
-  await pick(page,'studio-expression','3');
+  await page.locator('[data-studio-tab="face"]').tap();
+  await page.locator('[data-paint="expression"][data-tone="3"]').tap();
+  await page.locator('[data-studio-tab="presets"]').tap();
   await page.getByRole('button',{name:'Save 1',exact:true}).tap();
   await page.getByRole('button',{name:'Reset',exact:true}).tap();
   await page.getByRole('button',{name:'Load 1',exact:true}).tap();

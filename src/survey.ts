@@ -36,10 +36,10 @@ export function drawSurvey(frame:MapFrame){
   const solids=[...regionSolids(chapters[chapter].region,progress.activated.includes('base')).slice(4),...(expansionTerrain[chapter]??[]),
     ...(labChapter(chapter)?[...labWalls,...(progress.activated.includes('lab-fuse')?[]:[labGate])]:[]),...props];
   const rect=(x:number,z:number,w:number,h:number,fill:string,yaw=0)=>'<rect x="'+(x-w/2)+'" y="'+(z-h/2)+'" width="'+w+'" height="'+h+'" fill="'+fill+'"'+(yaw?' transform="rotate('+(-yaw*180/Math.PI)+' '+x+' '+z+')"':'')+'/>';
-  const water=region.hazard?rect(region.hazard.x,region.hazard.z,region.hazard.rx*2,region.hazard.rz*2,'#42656b'):'';
+  const water=region.hazard?rect(region.hazard.x,region.hazard.z,region.hazard.rx*2,region.hazard.rz*2,'#2d6292'):'';
   const onLevel=(y:number)=>frame.level==='upper'?y>=1.55:frame.level==='ground'?y<1.55:true;
-  const plan=solids.filter(solid=>frame.level==='upper'?solid.p[1]+solid.size[1]/2>=1.55:frame.level==='ground'?solid.p[1]-solid.size[1]/2<1.55:true).map(({p,size,yaw})=>rect(p[0],p[2],size[0],size[2],p[1]>1?'#7e7668':'#5c574e',yaw)).join('');
-  const veil=Array.from({length:columns*rows},(_,i)=>cells.has(i)?'':rect(left+(i%columns+.5)*cw,back+(Math.floor(i/columns)+.5)*ch,cw+.025,ch+.025,'#181a1a')).join('');
+  const plan=solids.filter(solid=>frame.level==='upper'?solid.p[1]+solid.size[1]/2>=1.55:frame.level==='ground'?solid.p[1]-solid.size[1]/2<1.55:true).map(({p,size,yaw})=>rect(p[0],p[2],size[0],size[2],p[1]>1?'#516e89':'#3d5065',yaw)).join('');
+  const veil=Array.from({length:columns*rows},(_,i)=>cells.has(i)?'':rect(left+(i%columns+.5)*cw,back+(Math.floor(i/columns)+.5)*ch,cw+.025,ch+.025,'#101721')).join('');
   const marker=(x:number,z:number,kind:string,color:string,r=.32)=>'<circle cx="'+x+'" cy="'+z+'" r="'+r+'" fill="'+color+'"><title>'+escapeHtml(tr(kind))+'</title></circle>';
   const marks=(current?liveStations(progress,time):baseStations(progress,chapter)).map(site=>{
     const [x,y,z]=current?(stationPosition(progress,site.id,time,players)??site.p):site.p;
@@ -47,9 +47,11 @@ export function drawSurvey(frame:MapFrame){
     if(!onLevel(y)||!objective&&!cells.has(cell(x,z))||site.secret&&!progress.workshop?.gear.includes('scanner')||progress.collected.includes(site.id))return '';
     const group=objective?'mission':['collect','carry','magnet'].includes(site.verb)?'resources':['race','vehicle','climb'].includes(site.verb)?'activities':'services';
     if(filter!=='all'&&filter!==group)return '';
-    return marker(x,z,site.label,site.id===tracking?'#97deca':objective?'#efb373':group==='resources'?'#a2cc9f':'#b9b2a3',objective?.44:.27);
+    return marker(x,z,site.label,site.id===tracking?'#95e6e2':objective?'#79b9f5':group==='resources'?'#b1d8a4':'#b9c6dc',objective?.44:.27);
   }).join('');
-  const units=current?players.filter((unit,i)=>unit.online&&(i===0||onLevel(unit.y))).map((unit,i)=>marker(unit.x,unit.z,i?'Squad unit':'Your unit',i?'#9ad8bd':'#fff6e6',i?.35:.46)).join(''):'';
+  const units=current?players.filter((unit,i)=>unit.online&&(i===0||onLevel(unit.y))).map((unit,i)=>marker(unit.x,unit.z,i?'Squad unit':'Your unit',i?'#9de3dd':'#ffffff',i?.35:.46)).join(''):'';
+  const grid=Array.from({length:columns-1},(_,i)=>'<path d="M'+(left+(i+1)*cw)+' '+back+'v'+height+'"/>').concat(
+    Array.from({length:rows-1},(_,i)=>'<path d="M'+left+' '+(back+(i+1)*ch)+'h'+width+'"/>')).join('');
   const pin=waypoint?'<path d="M'+waypoint[0]+' '+(waypoint[1]-.52)+' l.52 .52 -.52 .52 -.52 -.52z" fill="none" stroke="#9ad8ff" stroke-width=".15"/>':'';
-  return rect((floorBounds.right+left)/2,(floorBounds.front+back)/2,width,height,'#363732')+water+plan+'<g opacity=".89">'+veil+'</g>'+marks+pin+units;
+  return rect((floorBounds.right+left)/2,(floorBounds.front+back)/2,width,height,'#293b50')+water+plan+'<g stroke="#6b839c" opacity=".28" stroke-width=".055">'+grid+'</g><g opacity=".89">'+veil+'</g>'+marks+pin+units;
 }

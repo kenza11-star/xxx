@@ -1,5 +1,4 @@
-import { readStyle } from '../shared/appearance.js';
-import { readField } from '../shared/world-mode.js';
+import { callsign, readStyle } from '../shared/appearance.js';
 import { tickFootball } from '../shared/workshop.js';
 import { createServer } from 'node:http';
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -9,7 +8,7 @@ import { randomBytes } from 'node:crypto';
 import { Server, Room } from '@colyseus/core';
 import type { Client } from '@colyseus/core';
 import { WebSocketTransport } from '@colyseus/ws-transport';
-import { act, cleanDrive, cooperativeDrive, disembark, loadProgress, locationChapter, neutral, newProgress, tickRace } from '../shared/rules.js';
+import { act, cleanDrive, cooperativeDrive, disembark, loadProgress, locationChapter, neutral, newExpedition, newProgress, tickRace } from '../shared/rules.js';
 import type { Drive, Player, Progress } from '../shared/rules.js';
 import { checkpointPlayer, fixedStep, initPhysics, Physics } from '../shared/physics.js';
 
@@ -32,8 +31,8 @@ class Adventure extends Room {
   private host='';
   private frame=0;
 
-  async onCreate(options:{resumeKey?:unknown;difficulty?:unknown}) {
-    this.progress.field=readField({mode:'story',difficulty:options.difficulty});
+  async onCreate(options:{resumeKey?:unknown;difficulty?:unknown;mission?:unknown;district?:unknown}) {
+    this.progress=newExpedition(options.mission,options.difficulty,options.district);
     if(validKey(options.resumeKey)&&existsSync(fileFor(options.resumeKey))) {
       if(activeKeys.has(options.resumeKey)) throw new Error('That expedition is already live. Rejoin its room code.');
       try {
@@ -63,10 +62,11 @@ class Adventure extends Room {
       member.jump ||= member.drive.jump;
       member.received=this.frame;
     });
-    this.onMessage('appearance',(client,data:{color?:number;expression?:number;style?:unknown}|null)=>{
+    this.onMessage('appearance',(client,data:{color?:number;expression?:number;style?:unknown;name?:unknown}|null)=>{
       const player=this.members.get(client.sessionId)?.player;
       if(!player||!data) return;
       player.style=readStyle(data.style);
+      if(data.name!==undefined)player.name=callsign(data.name);
       if(Number.isInteger(data.color)&&data.color!>=0&&data.color!<4) player.color=data.color!;
       if(Number.isInteger(data.expression)&&data.expression!>=0&&data.expression!<9) player.expression=data.expression!;
     });

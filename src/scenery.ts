@@ -1,4 +1,5 @@
 import { exhibit } from './workshop-art.js';
+import { itemModel } from './item-art.js';
 import { guardian as storyGuardian, guardianGoals, isStory } from '../shared/story.js';
 import { climate, isV3, pond } from '../shared/expansion.js';
 import { grid, modules, onGrid } from '../shared/workshop.js';
@@ -204,19 +205,24 @@ export function makeScenery(id:RegionId,quality:number,chapter:number,hd=quality
   const animators:((time:number,active:ReadonlySet<string>,vegetation:boolean,particles:boolean)=>void)[]=[];
   const textureKey={workshop:'concrete',bedroom:'wood',kitchen:'metal',garden:'soil',underground:'concrete',digital:'metal'}[id];
   const ground=new T.MeshStandardMaterial({
-    color:region.ground,roughness:.94,lightMap:bakeFloorLight(id),lightMapIntensity:.42,aoMapIntensity:quality===0?.6:.86,metalness:id==='digital'?.47:.06,
-    ...surface(textureKey,hd),...(quality===0?{envMapIntensity:.18,lightMap:null,roughnessMap:null,metalnessMap:null}:{}),normalScale:new T.Vector2(.72,.72),
+    color:id==='workshop'?0xc3cbd6:region.ground,roughness:.94,lightMap:bakeFloorLight(id),lightMapIntensity:.42,aoMapIntensity:quality===0?.6:.86,metalness:id==='digital'?.47:.06,
+    ...surface(textureKey,hd),...(quality===0?{envMapIntensity:.18,lightMap:null,roughnessMap:null,metalnessMap:null}:{}),normalScale:new T.Vector2(id==='workshop'?.44:.72,id==='workshop'?.44:.72),
   });
   const floor=mesh(stage,new T.PlaneGeometry(48,54),ground,0,-.026,-2);
   floor.rotation.x=-Math.PI/2;floor.castShadow=false;
-  const wall=mat(region.fog,.18,.85);
+  const wall=mat(id==='workshop'?0xb6bec5:region.fog,.04,.88);
   if(id!=='garden'){
     for(const {p,size} of boundaries) b(stage,wall,...p,...size);
-    for(let n=-15;n<=15;n+=5) {
-      b(stage,iron,n,4.1,-14.96,.28,8.2,.21);
-      if(id!=='bedroom') b(stage,ink,n+2.4,1.2,-15,4.48,.95,.22,true);
+    if(id==='workshop'){
+      const baseboard=mat(0x83909b,.16,.72);
+      for(const {p,size} of boundaries)b(stage,baseboard,p[0],.36,p[2],size[0]+.055,.72,size[2]+.055);
+    }else{
+      for(let n=-15;n<=15;n+=5) {
+        b(stage,iron,n,4.1,-14.96,.28,8.2,.21);
+        if(id!=='bedroom') b(stage,ink,n+2.4,1.2,-15,4.48,.95,.22,true);
+      }
+      b(stage,ink,0,7.4,-14.8,49,.32,.7);
     }
-    b(stage,ink,0,7.4,-14.8,49,.32,.7);
   }
   if(id==='garden') for(const {p,size} of boundaries) {
     const [x,,z]=p,[w,,d]=size;
@@ -364,21 +370,22 @@ export function makeScenery(id:RegionId,quality:number,chapter:number,hd=quality
     for(let n=0;n<8;n++)b(stage,copper,10.3+n*.63,.014,7.6,.29,.023,.063);
   }
   if(id==='workshop'){
-    const portal=doorway(stage,-12.05,'SERVICE HATCH','LINE A   •   EXTERNAL ACCESS',rust);
-    for(const x of [-12,-6]) {
-      const window=group(stage,x,6.1,-14.82);
+    const portal=doorway(stage,-12.05,'Service hatch','Workshop exit',blue);
+    for(const x of [-12,-5.4,6,12.6]) {
+      const window=group(stage,x,5.95,-14.82);
       b(window,ink,0,0,0,5.95,2.6,.28,true);
       b(window,iron,0,0,.16,5.7,2.39,.15,true);
-      const lit=new T.MeshBasicMaterial({color:0xb2aa82,fog:true});
+      const lit=new T.MeshBasicMaterial({color:0xdfedff,fog:false});
       for(const pane of [-1.81,0,1.81]) {
         b(window,lit,pane,0,.249,1.7,2.21,.05).castShadow=false;
-        b(window,iron,pane,-.2,.286,1.8,.08,.05).castShadow=false;
+        b(window,iron,pane,-.2,.286,1.8,.055,.05).castShadow=false;
+        b(window,zinc,pane,.17,.29,.059,2.17,.06).castShadow=false;
       }
     }
-    b(stage,iron,0,7.75,-9,48,.28,.7);
+    const porcelain=new T.MeshStandardMaterial({color:0xdee6f1,roughness:.57,emissive:0xcaddff,emissiveIntensity:.24});
     for(const x of [-8,2,10]){
-      b(stage,ink,x,7.54,-9,3.3,.23,.58,true);
-      b(stage,glow,x,7.39,-9,2.95,.07,.42,true).castShadow=false;
+      b(stage,zinc,x,7.54,-9,3.3,.23,.58,true);
+      b(stage,porcelain,x,7.39,-9,2.95,.07,.42,true).castShadow=false;
     }
     b(stage,ink,-2,.018,-1.8,1.72,.053,1.52,true);
     b(stage,copper,-2,.06,-1.8,1.53,.049,1.38,true);
@@ -401,11 +408,11 @@ export function makeScenery(id:RegionId,quality:number,chapter:number,hd=quality
     exhibit(stage,'industrial_caged_sconce',[-4.9,4.8,-14.27],[.58,1.11,.55],Math.PI,true);
     exhibit(stage,'industrial_caged_sconce',[4.65,4.8,-14.27],[.58,1.11,.55],Math.PI,true);
     const bench=group(stage,-6,0,-5.2);
-    b(bench,rust,0,.96,0,5.6,.42,3.2,true);
+    b(bench,iron,0,.96,0,5.6,.42,3.2,true);
     for(const x of [-2.4,2.4]) for(const z of [-1.26,1.26]) b(bench,iron,x,.52,z,.32,1.05,.32,true);
     b(bench,ink,0,1.21,0,5.1,.28,2.05,true);
     for(let i=0;i<13;i++) {
-      const roller=c(bench,i%3?zinc:rust,-2.4+i*.4,1.39,0,.24,1.91);
+      const roller=c(bench,i%3?zinc:iron,-2.4+i*.4,1.39,0,.24,1.91);
       roller.rotation.x=Math.PI/2;
       if(isV3(chapter)||isStory(chapter))animators.push((time,active)=>{roller.rotation.y=time*(active.has('belt-switch')||active.has('story-contact')?5:1.5);});
     }
@@ -419,10 +426,13 @@ export function makeScenery(id:RegionId,quality:number,chapter:number,hd=quality
     }
     const signage=group(stage,-9,0,-10.3,.11);
     b(signage,iron,0,3.2,0,5.4,1.65,.22,true);
-    label(signage,'W O R K S H O P','FLOOR 01   /   SERVICE ACCESS',0,3.2,.128,5.1,1.38,'#464439');
+    label(signage,'Electronics','Repair and parts',0,3.2,.128,5.1,1.38,'#35465a');
     exhibit(stage,'metal_toolbox',[-8,.03,-.8],[2.55,2,1.9],1.57);
     exhibit(stage,'plastic_crate_02',[7,.005,3],[1.4,.86,2],.04);
-    exhibit(stage,'metal_tool_chest',[-12,0,1],[4,2.65,3.1],1.57);
+    exhibit(stage,'wooden_table_02',[-12,0,1],[4,2.65,3.1],1.57);
+    exhibit(stage,'classic_laptop',[-11.4,2.65,1.3],[2.2,1.25,1.66],-.14,true);
+    exhibit(stage,'vintage_radio_transceiver',[-12.55,2.65,.1],[1.43,.8,1.05],-.12,true);
+    exhibit(stage,'desk_lamp_arm_01',[-13,2.65,2.15],[1.35,1.67,1.4],.38,true);
     exhibit(stage,'metal_tool_chest',[12,.02,-9],[4,3.4,3.5],Math.PI);
     const desk=exhibit(stage,'metal_office_desk',[10.4,.01,.5],[5.2,3.75,2.65]);
     const drawer=desk?.getObjectByName('metal_office_desk_tray_02');
@@ -435,7 +445,9 @@ export function makeScenery(id:RegionId,quality:number,chapter:number,hd=quality
     exhibit(stage,'desk_lamp_arm_01',[11.95,3.76,.52],[2,2.05,1.7],-.36,true);
     exhibit(stage,'vintage_radio_transceiver',[9.7,3.76,.3],[2.2,1.22,1.6],Math.PI,true);
     exhibit(stage,'bench_vice_01',[8.45,3.76,1.31],[1.1,.64,1.1],.34,true);
-    exhibit(stage,'metal_stool_02',[12.95,.01,5.67],[2.05,2.3,2.05],.6);
+    exhibit(stage,'painted_wooden_chair_01',[12.95,.01,5.67],[1.7,2.35,1.75],.06);
+    exhibit(stage,'potted_plant_02',[11.05,3.76,-.1],[1.45,2.3,1.38],.41,true);
+    exhibit(stage,'pipe_wrench',[10.3,3.76,1.17],[.8,.14,.49],-.32,true);
     exhibit(stage,'desk_lamp_arm_01',[-5.1,.015,2.6],[2.4,4.5,2.4],.3,true);
     exhibit(stage,'pipe_wrench',[7.3,.026,7.4],[2.62,.28,.91],-.78,true);
     for(const [x,z,w,d] of [[10.4,.5,5.5,3.3],[12.95,5.67,2.6,2.6],[6,-4.6,4.0,3.0],[-12,1,3.7,4.5]]){
@@ -443,10 +455,10 @@ export function makeScenery(id:RegionId,quality:number,chapter:number,hd=quality
     }
     const bent=(x:number,z:number)=>tube(stage,ink,[[x,.043,z],[x+.6,.047,z-1.3],[x+1.8,.045,z-2.1],[x+2.5,.87,z-2.7],[x+2.55,3.64,z-2.7]],.058);
     bent(8.3,3.45);
-    const runner=new T.MeshStandardMaterial({color:0x383b34,roughness:.88,metalness:.15,normalMap:surface('metal').normalMap,normalScale:new T.Vector2(.24,.23)});
+    const runner=new T.MeshStandardMaterial({color:0x506070,roughness:.9,metalness:.15,normalMap:surface('metal').normalMap,normalScale:new T.Vector2(.24,.23)});
     b(stage,runner,.2,.006,5.43,2.3,.017,12.6);
     for(const x of [-1.03,1.34])b(stage,iron,x,.015,5.43,.057,.015,12.6);
-    const slab=new T.MeshStandardMaterial({color:0x6b6e59,roughness:.72,metalness:.12,normalMap:surface('concrete',hd).normalMap,normalScale:new T.Vector2(.35,.35)});
+    const slab=new T.MeshStandardMaterial({color:0x6f8299,roughness:.72,metalness:.12,normalMap:surface('concrete',hd).normalMap,normalScale:new T.Vector2(.35,.35)});
     b(stage,slab,11.7,.004,1.6,6.4,.012,6.2);
     for(const z of [-12.5,-9.45,-6.35]){
       const seam=b(stage,ink,-4,.002,z,22,.006,.026);seam.castShadow=false;
@@ -730,8 +742,15 @@ export function makeStation(site:Station,accent:number) {
   const m=site.verb==='collect'||site.verb==='magnet'?gold:iron;
   if(site.verb==='talk') return g;
   if(site.verb==='collect'){
-    c(g,m,0,.26,0,.47,.2,true).rotation.x=.48;
-    mesh(g,ring,glow,0,.3,.08,.36,.36,.36);
+    if(site.id==='bench-cache'){
+      const component=itemModel('c');
+      component.position.y=.16;
+      component.scale.setScalar(.7);
+      g.add(component);
+    }else{
+      c(g,m,0,.26,0,.47,.2,true).rotation.x=.48;
+      mesh(g,ring,glow,0,.3,.08,.36,.36,.36);
+    }
   } else if(site.verb==='push'){
     crate(g,0,.3,0,1.06,.61,.85,blue);
     for(const x of [-.47,.47]) for(const z of [-.27,.27]) {

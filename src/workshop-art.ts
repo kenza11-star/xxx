@@ -9,7 +9,7 @@ const loader=new GLTFLoader();
 const originals=new Map<string,Group>();
 const pending=new Map<boolean,Promise<void>>();
 let catalog:Promise<Catalog>|undefined;
-const primary=['metal_office_desk','metal_tool_chest','steel_frame_shelves_01','old_drill_press','metal_stool_02','metal_toolbox','plastic_crate_02'];
+const primary=['metal_office_desk','metal_tool_chest','steel_frame_shelves_01','old_drill_press','metal_stool_02','metal_toolbox','plastic_crate_02','wooden_table_02','classic_laptop','painted_wooden_chair_01'];
 export function prepareWorkshop(low:boolean){
   const requested=pending.get(low);
   if(requested)return requested;
