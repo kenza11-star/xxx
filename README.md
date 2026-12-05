@@ -2,6 +2,14 @@
 
 Little Units is a third-person 3D adventure for one to four robots in an oversized house. **Play** starts the ten-chapter campaign. V1–V3 checkpoints continue their original routes.
 
+## V5.2 Modern Cinematic Adventure
+
+The opening camera frames the original robot in a brighter electronics Workshop. The bottom dock opens the new world browser, character studio, multiplayer setup and settings. The atlas has real district thumbnails, layer filters and animated zoom. World saves use independent records and their own gameplay thumbnails.
+
+Online and nearby rooms can start the campaign, the Mechanical Rush expedition or open exploration in a chosen district. Live avatars, player callsigns, readiness and latency come from the current session. The character studio uses the same GLB as the game, and its swatches, face tiles and presets preview changes before applying them.
+
+[Mobile landscape comparisons, gameplay video and Android release](verification/v5.2/README.md)
+
 ## V5.1 Reconstruction
 
 The Workshop now contains licensed PBR furniture, equipment and an optional calibration drawer route. Climb the service steps at the large desk and aim the magnet at the drawer latch. The dedicated **Customize** studio lets you orbit and zoom the original robot, preview finishes and expressions, and save presets. The survey map can filter ground-level and upper-level fixtures.
