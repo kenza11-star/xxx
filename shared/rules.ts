@@ -1,3 +1,4 @@
+import type { ChassisStyle } from './appearance.js';
 import { freeDistricts, freeField, readField } from './world-mode.js';
 import type { FieldRules } from './world-mode.js';
 import { activeScene, canWaystations, conversation, guardian, isStory, newStory, readStory, sceneControl, optionalStations, storyEnd, storyStart } from './story.js';
@@ -30,6 +31,7 @@ export interface Player {
   grounded:boolean; motion:string; expression:number; color:number;
   action:string; actionTime:number; vehicle:boolean; online:boolean; cargo:boolean;
   finish?:number;
+  style?:ChassisStyle;
   ready?:boolean;
   ride?:{id:string;kind:VehicleKind;seat:'driver'|'passenger'};
   race:{ gate:number; time:number; mode:'foot'|'cart'|'relay'; station:string }|null;
@@ -90,7 +92,7 @@ export function distance(a:Player,[x,y,z]:Point):number { return Math.hypot(a.x-
 export function liveStations(p:Progress,time=0) {
   const chapter=locationChapter(p);
   const sites=stationsFor(chapter);
-  if(isStory(chapter))return [...sites.filter(site=>optionalStations(p.story??newStory(),site.id)&&(site.id!=='story-service-charge'||p.activated.includes('story-service'))),...baseStations(p,chapter)];
+  if(isStory(chapter))return [...sites.filter(site=>optionalStations(p.story??newStory(),site.id)&&(site.id!=='story-service-charge'||p.activated.includes('story-service'))&&(site.id!=='bench-cache'||p.activated.includes('bench-latch'))),...baseStations(p,chapter)];
   if(!isV3(chapter))return sites;
   const active=climate(chapter,time,chapters[chapter].region).event;
   return [...sites,...baseStations(p,chapter),...(active?[weatherCache(chapter)]:[])];
@@ -334,7 +336,7 @@ export function disembark(progress:Progress,player:Player,units:Iterable<Player>
 function relocate(all:Iterable<Player>,progress:Progress){
   let slot=0;
   for(const member of all) {
-    const appearance={color:member.color,expression:member.expression,online:member.online,ready:member.ready,battery:batteryCapacity(progress),finish:member.finish};
+    const appearance={color:member.color,expression:member.expression,online:member.online,ready:member.ready,battery:batteryCapacity(progress),finish:member.finish,style:member.style};
     delete member.ride;
     Object.assign(member,newPlayer(slot++*.85),appearance);
   }

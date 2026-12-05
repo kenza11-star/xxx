@@ -1,0 +1,122 @@
+{
+  "metal_office_desk": [
+    "metal_office_desk.16b995296a7d.glb",
+    "16b995296a7def3182b6d0e3f16931f62e401810b01464c06d4c293d1e948ed1",
+    455616,
+    [
+      "metal_office_desk.low.8295be69286c.glb",
+      "8295be69286c2cbbcf96fdd13e8075886e20348223404ff8fa1926b619984932",
+      341712
+    ]
+  ],
+  "metal_tool_chest": [
+    "metal_tool_chest.7892bb86f70c.glb",
+    "7892bb86f70cfc87fe24937a483428e5b43f023dd378fb2792362905ec59c7f5",
+    707032,
+    [
+      "metal_tool_chest.low.8a84cc7590f5.glb",
+      "8a84cc7590f5165ebd4e856a04ded775a0f47dfc120326b1c2f062cb6a42b820",
+      500776
+    ]
+  ],
+  "steel_frame_shelves_01": [
+    "steel_frame_shelves_01.4121c834294e.glb",
+    "4121c834294e636daf0645e9ba5c3f5364166748c8001fcaef9c327808e0ef40",
+    271272,
+    [
+      "steel_frame_shelves_01.low.56b22359bb9e.glb",
+      "56b22359bb9efab930274faa4620939c97e3657208d8d290a651c0c2af7e1da1",
+      200944
+    ]
+  ],
+  "old_drill_press": [
+    "old_drill_press.031c5dc42e9a.glb",
+    "031c5dc42e9a9450760b451f51063b307c53343725e2f09e3274b590ac7528e3",
+    1011404,
+    [
+      "old_drill_press.low.886a94b1492a.glb",
+      "886a94b1492abc42a06617827f08a0d09b992a746f2278d0944745571859ae6e",
+      632200
+    ]
+  ],
+  "bench_vice_01": [
+    "bench_vice_01.436f35a60fd9.glb",
+    "436f35a60fd91c46ad9b5c45748b8e12b614049de76151b83442c38523b012ec",
+    337808,
+    [
+      "bench_vice_01.low.e91ddd2ce162.glb",
+      "e91ddd2ce162a8cbe4e6abb5792025cb72fd928278827a7f2438e262260e8eb5",
+      290248
+    ]
+  ],
+  "desk_lamp_arm_01": [
+    "desk_lamp_arm_01.6697aec479c8.glb",
+    "6697aec479c839d5b3b9d757f706ad455dcfb73d781321b06fd86c408791ab4b",
+    997096,
+    [
+      "desk_lamp_arm_01.low.04031c159a85.glb",
+      "04031c159a85d0269a13afb21717db7f4dfc08e3fbce6087cbc0c3e0886eb217",
+      614196
+    ]
+  ],
+  "metal_stool_02": [
+    "metal_stool_02.ba8965273865.glb",
+    "ba896527386597396ed11b6e867a6162aef10d8495c7e84c9ae76d55bbe3cb73",
+    370516,
+    [
+      "metal_stool_02.low.461d6aa3e32a.glb",
+      "461d6aa3e32a4512c3f7bc3827dd9f29f75e42ea227da9646bbf40df332ccce4",
+      276568
+    ]
+  ],
+  "metal_toolbox": [
+    "metal_toolbox.e7f2ea205d6c.glb",
+    "e7f2ea205d6c64637d6a9213359d902a0574a44b58be0f11bd27e9363c2054ac",
+    654484,
+    [
+      "metal_toolbox.low.9edef9fa248e.glb",
+      "9edef9fa248ea273ca3589fe0dd3d62033d0acb4edc459613cc5a15ff5fa9b0c",
+      420476
+    ]
+  ],
+  "vintage_radio_transceiver": [
+    "vintage_radio_transceiver.8eeb497df52b.glb",
+    "8eeb497df52b214b9702e7b8e00cdf823cad2bf467d6d7b297a2625279674c3b",
+    2216832,
+    [
+      "vintage_radio_transceiver.low.c233246324ac.glb",
+      "c233246324ac82e3cd8cb23dfd54e0d09f0142272e921ec51c912b7e7235ae16",
+      1371528
+    ]
+  ],
+  "pipe_wrench": [
+    "pipe_wrench.342665f08b05.glb",
+    "342665f08b05235be603083382a17cc916dc86cddeb7f042715f43717e2e2bef",
+    542056,
+    [
+      "pipe_wrench.low.3d30ee9363a8.glb",
+      "3d30ee9363a8f19c0e0139304b692bdd967978f0253540eff12fce50d9c14c43",
+      389676
+    ]
+  ],
+  "plastic_crate_02": [
+    "plastic_crate_02.4d8bfe06662b.glb",
+    "4d8bfe06662bdb8e51a1db7e50a69dde9155957f9493828527fd03d3ddc760de",
+    380016,
+    [
+      "plastic_crate_02.low.61f6ece0e2a7.glb",
+      "61f6ece0e2a7425dca33b793eefb899d34c898926ba2403c312f0ef01d5553d6",
+      289248
+    ]
+  ],
+  "industrial_caged_sconce": [
+    "industrial_caged_sconce.6e00d1081e47.glb",
+    "6e00d1081e470595c6852b2cd420c02b1b9f2559c81894c30067fa47f8413940",
+    1180420,
+    [
+      "industrial_caged_sconce.low.e15fbe8db76a.glb",
+      "e15fbe8db76a7eec6ad65a01397d6bedafd943b78e9d9ade54f14782bec224b0",
+      705412
+    ]
+  ]
+}

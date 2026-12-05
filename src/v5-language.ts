@@ -1,4 +1,13 @@
 export const v5Indonesian:Record<string,string>={
+  'Go to':'Buka','Current screen':'Layar aktif','Related screens':'Layar terkait','Orbit robot preview':'Putar pratinjau robot','Rotate robot':'Putar robot','Shell':'Bodi','Surface':'Finis',
+  'Graphite':'Grafit','Cinder':'Bara','Field green':'Hijau daun','Ash':'Abu','Original':'Asli','Satin':'Satin','Matte':'Dof',
+  'Eye color':'Warna mata','Expression':'Ekspresi','Accessory':'Aksesori','None':'Tanpa aksesori','Amber marker':'Penanda ambar',
+  'Scout marker':'Penanda penjelajah','Saved presets':'Preset tersimpan','Load':'Muat','Save':'Simpan','Reset':'Atur ulang','Apply':'Terapkan',
+  'Preset saved.':'Preset disimpan.','Appearance applied.':'Tampilan diterapkan.',
+  'Bench drawer guide':'Pegangan laci meja','Calibration drawer latch':'Kait laci kalibrasi','Calibration spare kit':'Suku cadang kalibrasi',
+  'The drawer slides open. Recover the spare components from the tray.':'Laci terbuka. Ambil komponen cadangan dari baki.',
+  'The tray held spare circuits and the calibration notes.':'Baki berisi sirkuit cadangan dan catatan kalibrasi.',
+  'Upper level':'Tingkat atas','Ground level':'Lantai dasar','All levels':'Semua tingkat',
   'Select':'Pilih','Worlds':'Dunia','Local saves':'Simpanan lokal','Create world':'Buat dunia','World name':'Nama dunia','Import world':'Impor dunia',
   'Create and play':'Buat dan mainkan','Rename world':'Ubah nama dunia','Delete world':'Hapus dunia','Back to worlds':'Kembali ke daftar dunia',
   'Open':'Buka','Export':'Ekspor','Rename':'Ubah nama','Duplicate':'Gandakan','Delete':'Hapus','Save name':'Simpan nama','Credits':'Kredit',

@@ -1,6 +1,7 @@
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { FXAAShader } from 'three/addons/shaders/FXAAShader.js';
 import { freeField } from '../shared/world-mode.js';
+import { prepareWorkshop } from './workshop-art.js';
 import type { Prefs } from './storage.js';
 import { activeScene, filmActors, guardian, guardianGoals, isStory, optionalStations, sceneElapsed, storyStart } from '../shared/story.js';
 import { filmCamera } from './cinematics.js';
@@ -48,7 +49,37 @@ export class View {
   private avatarPool:Robot[]=[];
   private sharedCell=makeStation({id:'team-cell',label:'',p:[0,0,0],verb:'carry'},0xf2bc78);
   private leader=new Robot();
-  private menuPlayer={...newPlayer(),x:1.88,z:4.1,yaw:.2};
+  private studio?:{scene:T.Scene;camera:T.PerspectiveCamera;robot:Robot};
+  private studioOrbit=.12;
+  private studioDistance=3.45;
+  moveStudio(turn:number,zoom:number){
+    this.studioOrbit+=turn;this.studioDistance=T.MathUtils.clamp(this.studioDistance+zoom,1.65,4.9);
+  }
+  renderStudio(dt:number,player:Player){
+    if(!this.studio){
+      const scene=new T.Scene(),camera=new T.PerspectiveCamera(42,1,.05,20),robot=new Robot();
+      scene.background=new T.Color(0x1d2624);
+      scene.add(new T.HemisphereLight(0xe0eeea,0x60554b,2.0),robot.root);
+      for(const [color,strength,x,y,z] of [[0xffd6a3,3.1,3,4,4],[0xa0ccc9,3.8,-2,2.7,-2]]){
+        const light=new T.DirectionalLight(color,strength);light.position.set(x,y,z);scene.add(light);
+      }
+      const floor=new T.Mesh(new T.CircleGeometry(5,40),new T.MeshStandardMaterial({color:0x35433d,roughness:.68,metalness:.14}));
+      floor.rotation.x=-Math.PI/2;floor.position.y=-.025;scene.add(floor);
+      this.studio={scene,camera,robot};
+    }
+    const {scene,camera,robot}=this.studio;
+    scene.environment=this.reflections?this.env:null;scene.environmentIntensity=.54;
+    const frame=document.querySelector<HTMLElement>('.studio-framing')?.getBoundingClientRect();
+    const center=frame?(frame.left+frame.width/2)/innerWidth:.28;
+    camera.aspect=innerWidth/Math.max(1,innerHeight);
+    camera.clearViewOffset();
+    camera.setViewOffset(innerWidth,innerHeight,Math.round((.5-center)*innerWidth),0,innerWidth,innerHeight);
+    camera.position.set(Math.sin(this.studioOrbit)*this.studioDistance,1.22,Math.cos(this.studioOrbit)*this.studioDistance);
+    camera.lookAt(0,.79,0);
+    robot.update({...player,x:0,y:0,z:0,yaw:0,motion:'idle',speed:0,grounded:true,vehicle:false,ride:undefined,cargo:false},dt,false,true);
+    this.renderer.render(scene,camera);
+  }
+  private menuPlayer={...newPlayer(),x:3.05,z:4.58,yaw:.28};
   private region:RegionId|null=null;
   private chapter=-1;
   private quality=1;
@@ -131,7 +162,8 @@ export class View {
       this.scene.environmentIntensity=.66;
       generator.dispose();texture.dispose();
     });
-    this.camera.position.set(3.3,2.5,9.8);
+    window.addEventListener('workshop-art',()=>{if(this.region==='workshop')this.region=null;});
+    this.camera.position.set(4.25,2.8,9.15);
     window.addEventListener('resize',()=>this.resize());
   }
   resize() {
@@ -178,11 +210,12 @@ export class View {
       if(this.piece) dropScenery(this.piece.stage);
       this.activeSceneChapter=chapter;
       this.labOpen=false;
+      if(regionId==='workshop')void prepareWorkshop(this.quality<2).catch(error=>console.error('Workshop art failed to load',error));
       this.piece=makeScenery(regionId,this.quality,chapter,this.texture==='high'||this.texture==='auto'&&this.quality>=2);
       this.scene.add(this.piece.stage);
       this.scene.background=new T.Color(region.fog).lerp(new T.Color(region.tint),.12);
       this.scene.fog=new T.FogExp2(region.fog,regionId==='garden'?.049:.037);
-      this.key.color.setHex(region.tint).lerp(new T.Color(0xfff5e8),.51);
+      this.key.color.setHex(chapter===0?0xffc398:region.tint).lerp(new T.Color(0xfff5e8),.51);
       this.hemisphere.color.setHex(region.tint).lerp(new T.Color(0xbfcdd2),.6);
       this.dust.visible=regionId!=='garden';
       this.region=regionId;
@@ -298,7 +331,7 @@ export class View {
     }
     if(title){
       this.menuPlayer.yaw=.20+Math.sin(time*.47)*(customize?.26:.16);
-      this.menuPlayer.color=player.color;this.menuPlayer.expression=player.expression;
+      this.menuPlayer.color=player.color;this.menuPlayer.expression=player.expression;this.menuPlayer.style=player.style;
     }
     const cue=filmActor?.p??(!title?stationPosition(progress,goal(progress),time,units):undefined);
     const targetAim=cue&&(film||hero.actionTime>0||hero.grounded&&Math.hypot(cue[0]-hero.x,cue[2]-hero.z)<4.2)?cue:undefined;
@@ -334,7 +367,7 @@ export class View {
         obj.position.z=T.MathUtils.lerp(obj.position.z,z,1-Math.exp(-dt*5));
         obj.position.y=y+(site.verb==='collect'?Math.sin(time*2.8+x)*.085+.09:0);
       }
-      obj.visible=(site.id!=='story-service-charge'||progress.activated.includes('story-service'))&&(!progress.story||optionalStations(progress.story,site.id))&&(!(site.secret||site.verb==='talk')||!title)&&!(progress.collected.includes(site.id)&&!title)
+      obj.visible=(site.id!=='story-service-charge'||progress.activated.includes('story-service'))&&(site.id!=='bench-cache'||progress.activated.includes('bench-latch'))&&(!progress.story||optionalStations(progress.story,site.id))&&(!(site.secret||site.verb==='talk')||!title)&&!(progress.collected.includes(site.id)&&!title)
         && !(site.verb==='carry'&&!title&&(progress.activated.includes(site.id)||player.cargo||[...others.values()].some(p=>p.cargo)))
         && !(site.verb==='vehicle'&&!title&&units.some(unit=>unit.online&&unit.vehicle&&(unit.ride?unit.ride.id===site.id:!vehicleDocks[site.id])));
       this.parked.get(site.id)?.tint(progress.workshop?.paint??0);
@@ -376,8 +409,8 @@ export class View {
     this.dust.rotation.y=time*.011;
     if(title){
       const close=this.camera.aspect<1.15;
-      this.desired.set(3.35+Math.sin(time*.27)*.30,2.54,close?9.5:8.06);
-      this.focus.lerp(this.point.set(close?1.72:.26,1.03,3.95),1-Math.exp(-dt*3.7));
+      this.desired.set(4.1+Math.sin(time*.27)*.33,2.72,close?10:9.25);
+      this.focus.lerp(this.point.set(close?3.05:.95,1.1,3.35),1-Math.exp(-dt*3.7));
       this.camera.fov=close?58:customize?47:51;
     }else{
       const follow=hero.vehicle?radius+1.05:radius;

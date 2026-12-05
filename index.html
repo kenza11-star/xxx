@@ -14,27 +14,22 @@
   <canvas id="world" aria-label="Little Units 3D world"></canvas>
   <div id="shade"></div>
   <main id="title">
-    <header class="home-top">
-      <span class="brand-eye" aria-hidden="true"></span>
-      <span id="mode" class="mode"><i></i> SOLO AVAILABLE OFFLINE</span>
-    </header>
-    <section class="main-menu" aria-label="Main menu">
-      <h1>LITTLE<br>UNITS</h1>
-      <div class="menu-items">
-        <button class="primary menu-button" id="play" data-action="play" disabled><span class="play-symbol" aria-hidden="true"></span>Play</button>
-        <button class="menu-button" id="continue" data-action="continue" disabled>Continue</button>
-        <button class="menu-button" data-panel="worlds">Worlds</button>
-        <button class="menu-button" data-panel="multiplayer">Multiplayer</button>
-        <div class="menu-secondary">
-          <button class="menu-button" data-panel="customize">Customize</button>
-          <button class="menu-button" data-panel="settings">Settings</button>
-          <button class="menu-button" data-panel="credits">Credits</button>
-        </div>
-        <button data-panel="story" class="menu-button menu-link">Chapters and saves</button>
-      </div>
-      <p id="boot" role="status">Waking up the workshop…</p>
-    </section>
-    <div class="location-label"><span class="location-dot"></span><span>The Workshop</span></div>
+    <div class="title-layout">
+      <div class="title-wordmark"><span class="brand-eye" aria-hidden="true"></span><h1>Little<br>Units</h1></div>
+      <nav class="route-menu" aria-label="Main menu">
+        <button id="play" data-action="play" disabled><i class="ui-icon triangle" aria-hidden="true"></i>Play</button>
+        <button id="continue" data-action="continue" disabled><i class="ui-icon return" aria-hidden="true"></i>Continue</button>
+        <button data-panel="worlds"><i class="ui-icon grid" aria-hidden="true"></i>Worlds</button>
+        <button data-panel="multiplayer"><i class="ui-icon link" aria-hidden="true"></i>Multiplayer</button>
+      </nav>
+      <nav class="system-menu" aria-label="Game options">
+        <button data-panel="customize">Customize</button>
+        <button data-panel="settings">Settings</button>
+        <button data-panel="credits">Credits</button>
+        <button data-panel="story">Chapters and saves</button>
+      </nav>
+    </div>
+    <div class="title-caption"><span>The Workshop</span><span id="release-id"></span></div>
   </main>
 
   <section id="hud" aria-label="Game HUD" hidden>
@@ -43,11 +38,13 @@
         <div class="mission-meta"><div class="eyebrow" id="chapter"></div><span id="mission-step"></span></div>
         <strong id="mission-title"></strong>
         <p id="objective"></p><small id="hazard-status" role="status" hidden></small>
+        <div class="battery"><span class="battery-icon"></span><meter id="battery" min="0" max="100" value="100" aria-label="Battery"></meter><span id="battery-value">100%</span></div>
       </div>
       <div class="hud-tools">
         <button class="squad" id="squad" data-panel="lobby" aria-label="Room lobby" hidden></button>
         <button data-panel="map" aria-label="World map" title="World map (M)">⌖</button>
         <button data-panel="journal" aria-label="Mission journal" title="Mission journal (J)">☷</button>
+        <button data-panel="inventory" aria-label="Inventory" title="Inventory (I)">▤</button>
         <button data-panel="pause" aria-label="Pause"><span class="pause-symbol" aria-hidden="true"></span></button>
       </div>
     </div>
@@ -55,10 +52,10 @@
     <div class="toast" id="toast" role="status" hidden></div>
     <button id="minimap" data-panel="map" aria-label="Open minimap" hidden><svg id="mini-plan" aria-hidden="true"></svg></button>
     <div id="race-hud" hidden></div>
-    <div class="battery"><span class="battery-icon"></span><meter id="battery" min="0" max="100" value="100" aria-label="Battery"></meter><span id="battery-value">100%</span></div>
+
     <div class="prompt" id="prompt" hidden><kbd id="action-key">E</kbd><div><strong id="action-label"></strong><small id="action-name"></small></div></div>
     <div id="hotbar" aria-label="Equipment hotbar"></div>
-    <div class="quick"><button data-panel="inventory" title="Inventory (I)" aria-label="Inventory">▤</button><button data-panel="emotes" title="Preset signals (R)" aria-label="Preset signals">◌</button></div>
+
     <div class="touch">
       <div id="look" aria-hidden="true"></div>
       <div id="touch-zoom" role="slider" tabindex="0" aria-label="Swipe up or down to zoom" aria-orientation="vertical" aria-valuemin="3.1" aria-valuemax="10" aria-valuenow="6.5">+<span></span>−</div>
@@ -78,11 +75,12 @@
   </section>
   <div id="photo-bar" hidden><button data-action="photo-save" id="photo-save">Save photo</button><button data-action="photo-exit">Exit photo mode</button></div>
   <div id="overlay" hidden>
-    <section class="panel" id="panel" role="dialog" aria-modal="true" aria-labelledby="panel-title">
-      <header><div><div id="panel-tag" class="eyebrow"></div><h2 id="panel-title"></h2></div><button id="close" data-action="close" aria-label="Close">×</button></header>
-      <div id="panel-content"></div>
+    <section class="workspace" id="panel" role="dialog" aria-modal="true" aria-labelledby="panel-title">
+      <header class="workspace-header"><button id="close" data-action="close" aria-label="Close"><span aria-hidden="true">‹</span></button><div><div id="panel-tag" class="eyebrow"></div><h2 id="panel-title"></h2></div><span class="workspace-mark" aria-hidden="true"></span></header>
+      <div class="workspace-body"><aside id="screen-rail"></aside><div id="panel-content"></div></div>
     </section>
   </div>
+  <div id="loading-screen" role="status"><div class="loading-mark"><span class="brand-eye" aria-hidden="true"></span><strong>Little Units</strong><p id="boot">Waking up the workshop…</p><i aria-hidden="true"></i></div></div>
   <template id="multiplayer-template">
     <p>Start an expedition for up to four units, or enter a room code from a friend.</p>
     <label>Server address <input id="server-address" type="url" placeholder="http://192.168.1.2:2567" autocomplete="off" spellcheck="false"></label>

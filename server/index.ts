@@ -1,3 +1,4 @@
+import { readStyle } from '../shared/appearance.js';
 import { readField } from '../shared/world-mode.js';
 import { tickFootball } from '../shared/workshop.js';
 import { createServer } from 'node:http';
@@ -62,9 +63,10 @@ class Adventure extends Room {
       member.jump ||= member.drive.jump;
       member.received=this.frame;
     });
-    this.onMessage('appearance',(client,data:{color?:number;expression?:number}|null)=>{
+    this.onMessage('appearance',(client,data:{color?:number;expression?:number;style?:unknown}|null)=>{
       const player=this.members.get(client.sessionId)?.player;
       if(!player||!data) return;
+      player.style=readStyle(data.style);
       if(Number.isInteger(data.color)&&data.color!>=0&&data.color!<4) player.color=data.color!;
       if(Number.isInteger(data.expression)&&data.expression!>=0&&data.expression!<9) player.expression=data.expression!;
     });
@@ -145,7 +147,7 @@ class Adventure extends Room {
     renameSync(file+'.tmp',file);
   }
 }
-const contentTypes:Record<string,string>={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.webmanifest':'application/manifest+json','.jpg':'image/jpeg','.webp':'image/webp','.png':'image/png','.svg':'image/svg+xml','.glb':'model/gltf-binary','.wasm':'application/wasm','.ogg':'audio/ogg'};
+const contentTypes:Record<string,string>={'.html':'text/html; charset=utf-8','.json':'application/json; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.webmanifest':'application/manifest+json','.jpg':'image/jpeg','.webp':'image/webp','.png':'image/png','.svg':'image/svg+xml','.glb':'model/gltf-binary','.wasm':'application/wasm','.ogg':'audio/ogg'};
 function serve(req:IncomingMessage,res:ServerResponse) {
   const pathname=new URL(req.url??'/','http://localhost').pathname;
   if(pathname.startsWith('/matchmake/')) return;
@@ -163,7 +165,7 @@ function serve(req:IncomingMessage,res:ServerResponse) {
     res.writeHead(404).end('Build the frontend with npm run build to serve it here.');
     return;
   }
-  res.writeHead(200,{'Content-Type':contentTypes[extname(file)]??'application/octet-stream','X-Content-Type-Options':'nosniff','Cache-Control':file.includes(frontend+'/assets/')?'public, max-age=3600':'no-cache'});
+  res.writeHead(200,{'Content-Type':contentTypes[extname(file)]??'application/octet-stream','X-Content-Type-Options':'nosniff','Cache-Control':pathname==='/build-info.json'?'no-store':file.includes(frontend+'/assets/')?'public, max-age=3600':'no-cache'});
   if(req.method==='HEAD'){res.end();return;}
   createReadStream(file).pipe(res);
 }

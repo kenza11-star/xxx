@@ -94,7 +94,10 @@ export const storyMissions=[
 const site=(id:string,label:string,x:number,z:number,verb:Verb,text?:string,y=0):Station=>({id,label,p:[x,y,z],verb,text});
 const log=(id:string,label:string,x:number,z:number,text:string):Station=>({...site(id,label,x,z,'collect',text),secret:true,reward:2});
 export const storySites:Record<number,Station[]>={
-  20:[site('story-workbench','Service workbench',10.4,4.2,'use','Shared tools are available here.'),
+  20:[{...site('bench-slide','Bench drawer guide',11.4,3.11,'climb','The service lip clears the drawer face.',1.65),moveTo:[11.45,3.75,1.0]},
+      site('bench-latch','Calibration drawer latch',11.82,1.48,'magnet','The drawer slides open. Recover the spare components from the tray.',3.75),
+      {...log('bench-cache','Calibration spare kit',10.15,1.98,'The tray held spare circuits and the calibration notes.'),p:[11.84,3.58,1.91]},
+      site('story-workbench','Service workbench',10.4,4.2,'use','Shared tools are available here.'),
       site('v3-kart','Service kart',10.5,6.1,'vehicle')],
   21:[site('story-radio','Toy radio',-2,-5,'use')],
   22:[

@@ -1,3 +1,4 @@
+import { exhibit } from './workshop-art.js';
 import { guardian as storyGuardian, guardianGoals, isStory } from '../shared/story.js';
 import { climate, isV3, pond } from '../shared/expansion.js';
 import { grid, modules, onGrid } from '../shared/workshop.js';
@@ -45,7 +46,7 @@ function surface(key:string,hd=false):Surface {
     const high=hd&&(part==='diff'||key==='concrete'&&part==='nor_gl');
     const texture=textureLoader.load('/assets/'+key+'-'+part+(high?'-hd':'')+'.webp');
     texture.wrapS=texture.wrapT=T.RepeatWrapping;
-    texture.repeat.set(7,8);
+    texture.repeat.set(key==='concrete'?4.8:7,key==='concrete'?5.4:8);
     texture.anisotropy=4;
     return texture;
   };
@@ -131,28 +132,6 @@ function crate(parent:T.Object3D,x:number,y:number,z:number,w:number,h:number,d:
   b(g,ink,0,0,d/2+.015,w*.38,h*.22,.055,true);
   return g;
 }
-function gear(parent:T.Object3D,x:number,y:number,z:number,r:number,m:T.Material) {
-  const shape=new T.Shape();
-  for(let i=0;i<=64;i++){
-    const a=i/64*Math.PI*2;
-    const d=i%4===1||i%4===2?r:r*.84;
-    if(i===0) shape.moveTo(d,0);else shape.lineTo(Math.cos(a)*d,Math.sin(a)*d);
-  }
-  const hole=new T.Path();
-  hole.absarc(0,0,r*.27,0,Math.PI*2,true);
-  shape.holes.push(hole);
-  const lod=new T.LOD();
-  lod.position.set(x,y,z);
-  const bevel=group(lod);
-  mesh(bevel,new T.ExtrudeGeometry(shape,{depth:r*.19,bevelEnabled:true,bevelSize:r*.035,bevelThickness:r*.04,bevelSegments:1,steps:1,curveSegments:10}),m,0,0,0);
-  mesh(bevel,ring,zinc,0,0,r*.22,r*1.18,r*1.18,r*.7);
-  const far=group(lod);
-  mesh(far,ring,m,0,0,r*.1,r*1.75,r*1.75,r*1.8);
-  lod.addLevel(bevel,0);
-  lod.addLevel(far,24,.1);
-  parent.add(lod);
-  return lod;
-}
 function rail(parent:T.Object3D,x:number,z1:number,z2:number,m:T.Material) {
   b(parent,m,x,.71,(z1+z2)/2,.15,.12,z2-z1,true);
   b(parent,m,x,.35,(z1+z2)/2,.11,.09,z2-z1,true);
@@ -221,11 +200,12 @@ function packSceneProps(stage:T.Group,quality:number) {
 export function makeScenery(id:RegionId,quality:number,chapter:number,hd=quality>=2):SetPiece {
   const region=regions[id];
   const stage=new T.Group();
+  stage.userData.workshopLow=quality<2;
   const animators:((time:number,active:ReadonlySet<string>,vegetation:boolean,particles:boolean)=>void)[]=[];
   const textureKey={workshop:'concrete',bedroom:'wood',kitchen:'metal',garden:'soil',underground:'concrete',digital:'metal'}[id];
   const ground=new T.MeshStandardMaterial({
     color:region.ground,roughness:.94,lightMap:bakeFloorLight(id),lightMapIntensity:.42,aoMapIntensity:quality===0?.6:.86,metalness:id==='digital'?.47:.06,
-    ...surface(textureKey,hd),...(quality===0?{envMapIntensity:.18,lightMap:null,normalMap:null,roughnessMap:null,metalnessMap:null}:{}),normalScale:new T.Vector2(.72,.72),
+    ...surface(textureKey,hd),...(quality===0?{envMapIntensity:.18,lightMap:null,roughnessMap:null,metalnessMap:null}:{}),normalScale:new T.Vector2(.72,.72),
   });
   const floor=mesh(stage,new T.PlaneGeometry(48,54),ground,0,-.026,-2);
   floor.rotation.x=-Math.PI/2;floor.castShadow=false;
@@ -244,7 +224,17 @@ export function makeScenery(id:RegionId,quality:number,chapter:number,hd=quality
     b(stage,green,x,4,z,w,8,d,true);
     b(stage,cream,x,1.15,z,w+.16,.14,d+.16,true);
   }
-  for(const {kind,shape} of furniture[id]) {
+  for(const [index,{kind,shape}] of furniture[id].entries()) {
+    if(id==='workshop'){
+      const [x,y,z]=shape.p,[w,h,d]=shape.size;
+      exhibit(stage,index===0?'metal_tool_chest':index===3?'metal_office_desk':'plastic_crate_02',[x,y-h/2,z],[w,h,d],Math.PI);
+      if(index===3){
+        exhibit(stage,'bench_vice_01',[x+.9,y+h/2,z],[1.65,.8,.9],.34,true);
+        exhibit(stage,'pipe_wrench',[x-.8,y+h/2,z+.12],[1.5,.2,.5],.17,true);
+      }
+      contact(stage,x,0,z,w+.55,d+.55);
+      continue;
+    }
     const [x,y,z]=shape.p,[w,h,d]=shape.size;
     const object=group(stage,x,y,z);
     b(object,kind==='planter'?rust:kind==='stack'?cream:kind==='bridge'?iron:blue,0,0,0,w,h,d,true);
@@ -279,6 +269,13 @@ export function makeScenery(id:RegionId,quality:number,chapter:number,hd=quality
 
   for(const [i,{p,size,yaw}] of districtFixtures[id].entries()){
     const [w,h,d]=size;
+    if(id==='workshop'){
+      exhibit(stage,i?'metal_toolbox':'steel_frame_shelves_01',[p[0],p[1]-h/2,p[2]],[w,h,d],Math.PI);
+      if(!i)for(const [x,y,model] of [[-1.25,.2,'plastic_crate_02'],[.3,1.2,'metal_toolbox'],[1.15,2.1,'vintage_radio_transceiver']] as const)
+        exhibit(stage,model,[p[0]+x,y,p[2]],[1.6,.78,.99],Math.PI,true);
+      contact(stage,p[0],0,p[2],w+.65,d+.65);
+      continue;
+    }
     const fixture=group(stage,...p,yaw??0);
     if(id==='garden'){
       const bark=mat(0x756047,.04,.93);
@@ -305,7 +302,7 @@ export function makeScenery(id:RegionId,quality:number,chapter:number,hd=quality
       for(let tier=0;tier<3;tier++){
         const y=h*(tier/3-.45);
         b(fixture,shelf,0,y,0,w,.11,d,true);
-        const bins=id==='workshop'&&i===1?2:4;
+        const bins=4;
         for(let j=0;j<bins;j++){
           const x=((j+.5)/bins-.5)*w*.84,q=w*.66/bins,boxHeight=h*(.15+(j%3)*.035);
           b(fixture,[rust,blue,cream,zinc][(j+tier)%4],x,y+boxHeight/2+.062,.09,q,boxHeight,d*.67,true);
@@ -400,23 +397,9 @@ export function makeScenery(id:RegionId,quality:number,chapter:number,hd=quality
       const stripe=b(stage,gold,-4.9+i*.39,.008,-6.85,.2,.029,.48);
       stripe.rotation.y=Math.PI/5;
     }
-    const pulley=gear(stage,6,4.05,-4.88,1.45,rust);
-    const small=gear(stage,8.25,4.7,-4.9,.97,copper);
-    const big=gear(stage,7.98,7.05,-6.4,2.1,iron);
-    animators.push((time)=>{
-      pulley.rotation.z=time*.24;
-      small.rotation.z=-time*.35;
-      big.rotation.z=-time*.14;
-    });
-    const press=group(stage,6,0,-4.6);
-    b(press,rust,0,2.3,0,3,4.5,1.6,true);
-    b(press,iron,0,2.34,.88,2.55,3.87,.25,true);
-    b(press,ink,0,2.2,1.06,1.88,2.25,.19,true);
-    b(press,black,0,.28,0,3.75,.47,2.9,true);
-    c(press,zinc,0,2.3,1.14,.66,1.65);
-    c(press,zinc,0,1.45,1.14,1.3,.31);
-    label(press,'PRESS / 08','MACHINE TOOL DIVISION',0,3.5,1.05,2.19,.55);
-    for(const x of [-1,1]) for(const y of [1.2,3.24]) c(press,zinc,x,y,1.055,.24,.12,true).rotation.x=Math.PI/2;
+    exhibit(stage,'old_drill_press',[6,.02,-4.6],[3.5,4.55,2.7],Math.PI);
+    exhibit(stage,'industrial_caged_sconce',[-4.9,4.8,-14.27],[.58,1.11,.55],Math.PI,true);
+    exhibit(stage,'industrial_caged_sconce',[4.65,4.8,-14.27],[.58,1.11,.55],Math.PI,true);
     const bench=group(stage,-6,0,-5.2);
     b(bench,rust,0,.96,0,5.6,.42,3.2,true);
     for(const x of [-2.4,2.4]) for(const z of [-1.26,1.26]) b(bench,iron,x,.52,z,.32,1.05,.32,true);
@@ -437,15 +420,37 @@ export function makeScenery(id:RegionId,quality:number,chapter:number,hd=quality
     const signage=group(stage,-9,0,-10.3,.11);
     b(signage,iron,0,3.2,0,5.4,1.65,.22,true);
     label(signage,'W O R K S H O P','FLOOR 01   /   SERVICE ACCESS',0,3.2,.128,5.1,1.38,'#464439');
-    crate(stage,-8,1.05,-.8,1.9,2,2.55,blue);
-    crate(stage,7,.43,3,1.4,.86,2,rust);
-    crate(stage,-12,1.32,1,3.1,2.65,4,iron);
-    crate(stage,12,1.72,-9,4,3.4,3.5,iron);
-    const lamp=group(stage,-5.1,0,2.6,-.3);
-    c(lamp,ink,0,.12,0,1.25,.2);
-    tube(lamp,iron,[[0,.18,0],[0,2.6,0],[0,4.6,0],[.35,5.15,0],[1.22,5.20,.3],[2,4.8,.6]],.11);
-    mesh(lamp,sphere,iron,2.08,4.71,.62,1.55,.69,1.21);
-    mesh(lamp,sphere,glow,2.08,4.56,.67,1.25,.17,1.03);
+    exhibit(stage,'metal_toolbox',[-8,.03,-.8],[2.55,2,1.9],1.57);
+    exhibit(stage,'plastic_crate_02',[7,.005,3],[1.4,.86,2],.04);
+    exhibit(stage,'metal_tool_chest',[-12,0,1],[4,2.65,3.1],1.57);
+    exhibit(stage,'metal_tool_chest',[12,.02,-9],[4,3.4,3.5],Math.PI);
+    const desk=exhibit(stage,'metal_office_desk',[10.4,.01,.5],[5.2,3.75,2.65]);
+    const drawer=desk?.getObjectByName('metal_office_desk_tray_02');
+    if(drawer){
+      const closed=drawer.position.clone();
+      animators.push((_,active)=>{drawer.position.z=T.MathUtils.lerp(drawer.position.z,closed.z+(active.has('bench-latch')?.15:0),.14);});
+    }
+    exhibit(stage,'plastic_crate_02',[11.4,0,3.11],[1.2,.98,1.1]);
+    exhibit(stage,'metal_toolbox',[11.4,1,2.55],[1.2,.65,.65]);
+    exhibit(stage,'desk_lamp_arm_01',[11.95,3.76,.52],[2,2.05,1.7],-.36,true);
+    exhibit(stage,'vintage_radio_transceiver',[9.7,3.76,.3],[2.2,1.22,1.6],Math.PI,true);
+    exhibit(stage,'bench_vice_01',[8.45,3.76,1.31],[1.1,.64,1.1],.34,true);
+    exhibit(stage,'metal_stool_02',[12.95,.01,5.67],[2.05,2.3,2.05],.6);
+    exhibit(stage,'desk_lamp_arm_01',[-5.1,.015,2.6],[2.4,4.5,2.4],.3,true);
+    exhibit(stage,'pipe_wrench',[7.3,.026,7.4],[2.62,.28,.91],-.78,true);
+    for(const [x,z,w,d] of [[10.4,.5,5.5,3.3],[12.95,5.67,2.6,2.6],[6,-4.6,4.0,3.0],[-12,1,3.7,4.5]]){
+      contact(stage,x,0,z,w,d);
+    }
+    const bent=(x:number,z:number)=>tube(stage,ink,[[x,.043,z],[x+.6,.047,z-1.3],[x+1.8,.045,z-2.1],[x+2.5,.87,z-2.7],[x+2.55,3.64,z-2.7]],.058);
+    bent(8.3,3.45);
+    const runner=new T.MeshStandardMaterial({color:0x383b34,roughness:.88,metalness:.15,normalMap:surface('metal').normalMap,normalScale:new T.Vector2(.24,.23)});
+    b(stage,runner,.2,.006,5.43,2.3,.017,12.6);
+    for(const x of [-1.03,1.34])b(stage,iron,x,.015,5.43,.057,.015,12.6);
+    const slab=new T.MeshStandardMaterial({color:0x6b6e59,roughness:.72,metalness:.12,normalMap:surface('concrete',hd).normalMap,normalScale:new T.Vector2(.35,.35)});
+    b(stage,slab,11.7,.004,1.6,6.4,.012,6.2);
+    for(const z of [-12.5,-9.45,-6.35]){
+      const seam=b(stage,ink,-4,.002,z,22,.006,.026);seam.castShadow=false;
+    }
     for(const z of [7.8,-9.4]) {
       bars(stage,gold,14,-2.97,.008,z,.45,.21,.029,.28);
       bars(stage,ink,14,-2.75,.009,z,.45,.21,.03,.28);
@@ -768,7 +773,7 @@ export function dropScenery(root:T.Object3D) {
   const disposedGeometries=new Set<T.BufferGeometry>();
   const disposedMaterials=new Set<T.Material>();
   root.traverse(object=>{
-    if(!(object instanceof T.Mesh||object instanceof T.LineSegments)) return;
+    if(!(object instanceof T.Mesh||object instanceof T.LineSegments)||object.userData.libraryAsset)return;
     if(!reusable.has(object.geometry)&&!disposedGeometries.has(object.geometry)) {
       disposedGeometries.add(object.geometry);
       object.geometry.dispose();

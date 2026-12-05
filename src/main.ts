@@ -1,3 +1,8 @@
+import { prepareWorkshop } from './workshop-art.js';
+declare const __GAME_RELEASE__: {version:string;revision:string};
+import { factoryPaint, preset, readPaint, studioMarkup } from './studio.js';
+import type { Paint } from './studio.js';
+import { layoutFor, screenRail } from './interface.js';
 import { CraftUi } from './craft-ui.js';
 import { quantity } from '../shared/crafting.js';
 import { copyWorld, importWorld, makeWorld, worldName } from './worlds.js';
@@ -17,7 +22,7 @@ import { translator, translateTree, missionNotes } from './language.js';
 
 import { FrameClock } from './frame-rate.js';
 import './style.css';
-import './v5.css';
+
 installGameUi();
 import type { Room } from 'colyseus.js';
 import { allStations, campaignChapters, challengeKinds, chapters, colors, emotes, expressions, finales, raceRoute, regions, stationsFor, v2Notes } from '../shared/campaign.js';
@@ -38,6 +43,9 @@ const hide=(id:string,hidden:boolean)=>{el(id).hidden=hidden;};
 const text=(id:string,value:string)=>{const element=el(id);value=tr(value);if(element.textContent!==value) element.textContent=value;};
 const safe=(value:string)=>value.replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[char]!);
 const prefs=prefsRead();
+let appliedPaint=readPaint({...prefs});
+try{const raw=localStorage.getItem('lu:chassis');if(raw)appliedPaint=readPaint(JSON.parse(raw));}catch{ /* Start with the previous display settings. */ }
+let studioPaint:Paint={...appliedPaint};
 const tr=(value:string)=>translator(value,prefs.language);
 const android=import.meta.env.MODE==='android';
 const remoteDefault=(import.meta.env.VITE_MULTIPLAYER_URL as string|undefined) ||
@@ -70,6 +78,7 @@ const draft={mode:'story' as WorldMode,difficulty:'standard' as Difficulty,inven
 let survey=new Map<number,Set<number>>();
 const waypoints=new Map<number,readonly [number,number]>();
 let mapFilter:Filter='all';
+let mapLevel:'all'|'ground'|'upper'='all';
 const mapCamera={x:0,z:0,zoom:1};
 let mapDrag:{id:number;x:number;y:number;changed:boolean}|undefined;
 let mapClock=0;
@@ -148,7 +157,9 @@ const input=new Input(prefs,()=>!title&&!panel&&ready&&!film(),code=>{
 
 function refreshLanguage(){
   document.documentElement.lang=prefs.language;
+  text('release-id','V'+__GAME_RELEASE__.version+' · '+__GAME_RELEASE__.revision.slice(0,7));
   translateTree(el('title'),tr);
+  translateTree(el('loading-screen'),tr);
   translateTree(el('world'),tr,true);
   translateTree(el('hud'),tr,true);
   translateTree(el('photo-bar'),tr);
@@ -158,7 +169,8 @@ function refreshLanguage(){
 function notify(value:string) {
   if(!value) return;
   if(panel==='workshop'||panel==='garage'||panel==='customize'||panel==='craft')workshopMessage=value;
-  if((panel==='workshop'||panel==='garage'||panel==='customize'||panel==='craft')&&el('workshop-status'))text('workshop-status',value);
+  if(panel==='customize'&&el('studio-status'))text('studio-status',value);
+  if((panel==='workshop'||panel==='garage'||panel==='craft')&&el('workshop-status'))text('workshop-status',value);
   text('toast',value);hide('toast',false);
   window.clearTimeout(toastTimer);
   toastTimer=window.setTimeout(()=>hide('toast',true),5000);
@@ -214,6 +226,9 @@ function hud() {
   text('action-label',verb);
   text('action-name',kick?'Football':circuit?'Circuit Trial':release?'Reserve power cell':location?.label??(player.ride?vehicles[player.ride.kind].name:'RC Cart'));
   text('mission-step',freeField(progress.field)||progress.ending?'':(progress.step+1)+'/'+chapter.steps.length);
+  document.body.classList.toggle('driving',player.vehicle);
+  button('touch-jump').setAttribute('aria-label',tr(player.ride?.kind==='drone'||player.ride?.kind==='aircraft'?'Climb':player.vehicle?'Brake':'Jump'));
+  text('touch-sprint',player.vehicle?'BOOST':'RUN');
   text('touch-action',kick?'KICK':player.vehicle&&!location?'EXIT':location?location.verb==='pulse'?'PULSE':location.verb==='magnet'?'PULL':'ACT':'ACT');
   button('touch-action').disabled=!verb;
   renderHotbar();
@@ -260,7 +275,7 @@ function applyPrefs<K extends keyof Prefs>(key:K,value:Prefs[K]) {
   if(key==='volume'||key==='music'||key==='effects'||key==='ambience')audioVolume(prefs.volume,prefs.music,prefs.effects,prefs.ambience);
   document.body.classList.toggle('large-subtitles',prefs.largeText);
   if(key==='color'||key==='expression'){
-    player.color=prefs.color;player.expression=prefs.expression;appearance();
+    setPlayerPaint();appearance();
   }
 }
 function applyControlStyle(){
@@ -287,7 +302,7 @@ function start(expedition:Progress,world?:World) {
     progress=loadProgress(expedition);
     physics.remove(player);
     player=checkpointPlayer(progress);
-    player.color=prefs.color;player.expression=prefs.expression;
+    setPlayerPaint();
     physics.setChapter(locationChapter(progress));
     worldTime=physics.time=0;
     physics.reconcile(player);
@@ -410,7 +425,7 @@ function drawMap(mini=false){
   const selected=displayedRegions[mapRegion]===chapters[current].region?current:route[mapRegion];
   const chapter=mini?current:selected;
   return drawSurvey({chapter,progress,players:[player,...others.values()],time:worldTime,cells:survey.get(chapter)??new Set(),
-    filter:mini?'all':mapFilter,tracking:trackedStation,waypoint:waypoints.get(chapter),names:tr});
+    filter:mini?'all':mapFilter,level:mini?'all':mapLevel,tracking:trackedStation,waypoint:waypoints.get(chapter),names:tr});
 }
 function redrawMap(){
   const svg=el<HTMLElement>('survey-plan');
@@ -430,6 +445,7 @@ function mapMarkup(){
     '<div class="map-wrap"><svg id="survey-plan" role="img" aria-label="'+safe(region.name)+' floor plan" viewBox="-20 -16 40 32">'+drawMap()+'</svg>'+
     '<div class="map-tools"><button data-map-scale="in" aria-label="Zoom in">+</button><button data-map-scale="out" aria-label="Zoom out">−</button><button data-map-scale="reset">Reset</button></div></div>'+
     '<div class="screen-tabs">'+filters.map(filter=>'<button data-map-filter="'+filter+'" aria-pressed="'+(filter===mapFilter)+'">'+safe(tr(filter))+'</button>').join('')+'</div>'+
+    '<div class="screen-tabs map-levels">'+([['all','All levels'],['ground','Ground level'],['upper','Upper level']] as const).map(([level,label])=>'<button data-map-level="'+level+'" aria-pressed="'+(mapLevel===level)+'">'+safe(tr(label))+'</button>').join('')+'</div>'+
     '<p>'+safe(tr(revealed?'Tap the map to set a waypoint. Drag to pan.':'Unsurveyed district. Markers appear as you explore.'))+'</p>'+
     '<div class="panel-row"><button data-action="clear-waypoint">Clear waypoint</button><button data-track="">Track objective</button>'+
     (unlocked&&!same?'<button data-action="travel">Travel to '+safe(region.name.replace(/^The /,''))+'</button>':'')+'</div>'+
@@ -453,15 +469,19 @@ function surveyFrame(dt:number){
 function worldCard(world:World){
   const hours=Math.floor(world.seconds/3600),minutes=Math.floor(world.seconds/60)%60;
   const labels=world.progress.field;
-  const visited=Object.keys(world.survey??{}).length;
+  const visited=new Set(Object.keys(world.survey??{}).map(key=>chapters[Number(key)]?.region).filter(Boolean)).size;
+  const sector=regions[chapters[locationChapter(world.progress)].region].name;
   const last=world.played?new Intl.DateTimeFormat(prefs.language,{dateStyle:'medium'}).format(world.played):tr('Unplayed');
-  return '<article class="world-row">'+(world.thumbnail?'<img alt="" src="'+safe(world.thumbnail)+'">':'<div class="world-thumb">'+safe(regions[chapters[locationChapter(world.progress)].region].name)+'</div>')+
-    '<div class="world-meta"><strong>'+safe(world.name)+'</strong><span>'+safe(tr(labels?.mode??'story'))+' · '+safe(tr(labels?.difficulty??'standard'))+' · '+last+'</span>'+
+  return '<article class="world-row">'+(world.thumbnail?'<img alt="" src="'+safe(world.thumbnail)+'">':'<div class="world-thumb">'+safe(tr(sector))+'</div>')+
+    '<div class="world-meta"><strong>'+safe(world.name)+'</strong><span>'+safe(tr(labels?.mode??'story'))+' · '+safe(tr(labels?.difficulty??'standard'))+' · '+safe(tr(sector))+' · '+last+'</span>'+
     '<small>'+hours+' h '+minutes+' min · '+visited+' '+tr('districts visited')+' · '+(world.progress.story?.completed.length??0)+' '+tr('chapters complete')+'</small></div>'+
     '<div class="world-actions">'+[['open','Open'],['rename','Rename'],['duplicate','Duplicate'],['export','Export'],['delete','Delete']].map(([action,label])=>
       '<button '+(action==='open'?'class="primary" ':'')+'data-world-action="'+action+'" data-world-id="'+world.id+'">'+label+'</button>').join('')+'</div></article>';
 }
 function renderPanel(){
+  const rail=screenRail(panel,tr,title);
+  el('screen-rail').innerHTML=rail;
+  hide('screen-rail',!rail);
   drawPanel();
   translateTree(el('panel-content'),tr);
 }
@@ -482,12 +502,12 @@ function drawPanel(){
     return;
   }
   if(panel==='world-new'){
-    content.innerHTML='<div class="settings-grid"><label>World name <input id="world-name" type="text" maxlength="48" value="'+safe(draft.name)+'" autocomplete="off"></label>'+
+    content.innerHTML='<div class="world-form"><section class="settings-grid"><label>World name <input id="world-name" type="text" maxlength="48" value="'+safe(draft.name)+'" autocomplete="off"></label>'+
       picker('Mode','world-mode',modes.map(mode=>[mode,mode]),draft.mode)+picker('Difficulty','world-difficulty',difficulties.map(level=>[level,level]),draft.difficulty)+
       (draft.mode==='story'?'':picker('Starting district','world-region',displayedRegions.map((id,index)=>[index,regions[id].name]),draft.region))+
       picker('Starting inventory','world-inventory',[['standard','Standard kit'],['supplies','Extra materials']],draft.inventory)+
-      '</div><p>Local world · Authored house layout</p><div class="panel-row">'+makeButton('Create and play','world-create',true)+nav('Back to worlds','worlds')+'</div>'+
-      '<p role="status">'+safe(tr(worldNotice))+'</p>';
+      '</section><aside class="world-summary"><h3>'+safe(tr(draft.mode))+'</h3><p>Local world · Authored house layout</p><p>'+safe(tr(regions[displayedRegions[draft.mode==='story'?0:draft.region]].name))+'</p><div class="panel-row">'+makeButton('Create and play','world-create',true)+nav('Back to worlds','worlds')+'</div>'+
+      '<p role="status">'+safe(tr(worldNotice))+'</p></aside></div>';
     return;
   }
   if(panel==='world-rename'||panel==='world-delete'){
@@ -500,7 +520,7 @@ function drawPanel(){
   }
   if(panel==='lobby'){
     const team=[player,...others.values()];
-    content.innerHTML='<div class="panel-row"><strong>'+safe(roomCode)+'</strong><span class="form-status">'+(latency===undefined?tr('Measuring connection…'):latency+' ms')+'</span></div>'+
+    content.innerHTML='<section class="connection-strip"><strong>'+safe(roomCode)+'</strong><span class="form-status">'+(latency===undefined?tr('Measuring connection…'):latency+' ms')+'</span></section>'+
       '<ol class="squad-roster">'+Array.from({length:4},(_,i)=>{
         const unit=team[i];
         return '<li><span class="roster-unit" data-color="'+(unit?.color??0)+'" aria-hidden="true"></span><div><strong>'+safe(tr(i===0?'Your unit':unit?'Squad unit':'Empty slot'))+'</strong><small>'+safe(tr(!unit?'Available':!unit.online?'Reconnecting':unit.ready?'Ready':'Not ready'))+'</small></div></li>';
@@ -661,16 +681,15 @@ function drawPanel(){
         makeButton('Save address','server-save')+makeButton('Check connection','server-check')+nav('Open multiplayer','multiplayer')+'<p id="settings-network-status" role="status"></p>',
     };
     content.innerHTML='<nav class="screen-tabs" aria-label="Settings categories">'+tabs.map(([id,name])=>'<button data-settings-tab="'+id+'" aria-pressed="'+(settingsTab===id)+'">'+name+'</button>').join('')+
-      '</nav><div class="settings-grid">'+sections[settingsTab]+'</div>';
+      '</nav><section class="settings-grid">'+sections[settingsTab]+'</section>';
     return;
   }
   if(panel==='customize'){
-    content.innerHTML='<div class="settings-grid">'+prefPicker('Display color','color',values(colors))+prefPicker('Screen expression','expression',values(expressions))+'</div>'+
-      (progress.workshop?'<p id="workshop-status" role="status">'+safe(tr(workshopMessage))+'</p><div class="panel-row"><button data-v3="finish" data-id="0">Original finish</button><button data-v3="finish" data-id="1">Patina</button><button data-v3="finish" data-id="2">Copper finish</button></div>':'');
+    content.innerHTML=studioMarkup(studioPaint,tr,progress.workshop?.gear);
     return;
   }
   if(panel==='credits'){
-    content.innerHTML='<p>Little Units · V5</p><p>Original robot model supplied for Little Units. The soundtrack, game scenes and interface were created for this project.</p><p>Surface materials and HDR lighting by Poly Haven under CC0. Typography uses Barlow Condensed, IBM Plex Mono and Inter.</p><p>Built with Three.js, Rapier and Colyseus.</p>';
+    content.innerHTML='<p>Little Units · '+safe(__GAME_RELEASE__.version)+' · '+safe(__GAME_RELEASE__.revision.slice(0,7))+'</p><p>Original robot model supplied for Little Units. The soundtrack, game scenes and interface were created for this project.</p><p>Surface materials and HDR lighting by Poly Haven under CC0. Typography uses Barlow Condensed, IBM Plex Mono and Inter.</p><p>Built with Three.js, Rapier and Colyseus.</p>';
     return;
   }
   if(panel==='help'){
@@ -685,16 +704,16 @@ function drawPanel(){
     const found=Object.values(regions).flatMap(region=>region.stations).filter(site=>site.secret&&progress.collected.includes(site.id));
     const chaptersList=campaignChapters(progress.chapter).map(i=>({i,chapter:chapters[i]})).map(({chapter,i})=>'<li class="'+(i<progress.chapter||progress.ending?'journal-done':'')+'" aria-current="'+(i===progress.chapter&&!progress.ending)+'">'+safe(chapter.title)+'</li>').join('');
     const archives=found.length?'<ul>'+found.map(site=>'<li>'+safe(site.text??site.label)+'</li>').join('')+'</ul>':'<p>Explore beyond the marked route to find archive logs.</p>';
-    content.innerHTML='<ol>'+chaptersList+'</ol><p class="status-line">'+safe(progress.ending?endingInfo().title:chapters[progress.chapter].hints[progress.step])+'</p>'+
-      (progress.ending?makeButton('Read ending','ending'):'<p class="mission-detail">'+safe(tr(note))+'</p>')+(story?'<p><strong>Optional:</strong> '+safe(tr(story.optional))+'</p><p>Community trust · '+trust(progress.story!)+' / 3</p><div class="panel-row">'+nav('Archive and achievements','gallery')+nav('Chapters','story')+'</div>':'<strong>Archive logs '+found.length+' / 6</strong>'+archives);
+    content.innerHTML='<nav class="journal-rail"><ol>'+chaptersList+'</ol></nav><article class="journal-page"><h3>'+safe(tr(chapters[progress.chapter].title))+'</h3><p class="status-line">'+safe(progress.ending?endingInfo().title:chapters[progress.chapter].hints[progress.step])+'</p>'+
+      (progress.ending?makeButton('Read ending','ending'):'<p class="mission-detail">'+safe(tr(note))+'</p>')+(story?'<p><strong>Optional:</strong> '+safe(tr(story.optional))+'</p><p>Community trust · '+trust(progress.story!)+' / 3</p><div class="panel-row">'+nav('Archive and achievements','gallery')+nav('Chapters','story')+'</div>':'<strong>Archive logs '+found.length+' / 6</strong>' +archives)+'</article>';
     return;
   }
   if(panel==='inventory'){
     const scores=Object.entries(progress.records);
-    content.innerHTML='<div class="metrics"><div class="metric">'+progress.scrap+' SCRAP</div><div class="metric">'+progress.upgrades+'/3 UPGRADES</div></div>'+
+    content.innerHTML='<section class="cargo-ledger"><div class="metrics"><div class="metric">'+progress.scrap+' SCRAP</div><div class="metric">'+progress.upgrades+'/3 UPGRADES</div></div>'+
       '<p><strong>Magnet</strong> moves metal cores and weights. <strong>Pulse</strong> powers circuits. Fabricators and repair terminals spend scrap.</p>'+(player.cargo?'<p>Carrying a spare battery.</p>':'')+''+
-      '<div class="panel-row">'+nav('Customize robot','customize')+(progress.workshop?nav('Crafting','craft'):'')+'</div><strong>Race times</strong>'+
-      (scores.length?'<ul>'+scores.map(([key,time])=>'<li>'+safe((allStations().find(site=>key.startsWith(site.id+'-'))?.label??'Circuit')+' / '+key.split('-').at(-1))+' · '+time!.toFixed(2)+' s</li>').join('')+'</ul>':'<p>Find a race flag to set a time.</p>');
+      '<div class="panel-row">'+nav('Customize robot','customize')+(progress.workshop?nav('Crafting','craft'):'')+'</div></section><section class="time-ledger"><h3>Race times</h3>'+
+      (scores.length?'<ul>'+scores.map(([key,time])=>'<li>'+safe((allStations().find(site=>key.startsWith(site.id+'-'))?.label??'Circuit')+' / '+key.split('-').at(-1))+' · '+time!.toFixed(2)+' s</li>').join('')+'</ul>':'<p>Find a race flag to set a time.</p>')+'</section>';
     return;
   }
   if(panel==='emotes'){content.innerHTML='<p>Send a preset signal or change your robot’s pose.</p><div class="panel-row">'+emotes.map((signal,i)=>makeButton(signal,'signal-'+i)).join('')+'</div>';return;}
@@ -704,10 +723,12 @@ function drawPanel(){
 }
 function openPanel(name:string){
   if(!panel) beforePanel=document.activeElement instanceof HTMLElement?document.activeElement:null;
+  if(name==='customize'&&panel!==name)studioPaint={...appliedPaint};
   if(name==='craft'&&panel!==name){craft.reset(atBench(progress,player,locationChapter(progress))?3:2);workshopMessage='';}
   if(name==='map'){Object.assign(mapCamera,{x:0,z:0,zoom:1});mapRegion=displayedRegions.indexOf(chapters[locationChapter(progress)].region);}
   panel=name;
   el('overlay').dataset.screen=name;
+  el('overlay').dataset.layout=layoutFor(name);
   el('title').inert=true;el('hud').inert=true;
   input.clear();renderPanel();hide('overlay',false);
   (el('close').hidden?el('panel-content').querySelector('button'):el('close'))?.focus();
@@ -725,8 +746,12 @@ function connectionStatus(message:string) {
   if(panel==='multiplayer') text('connection-status',message);
 }
 interface Frame { progress:Progress; players:Record<string,Player>; time:number }
+function setPlayerPaint(){
+  player.color=appliedPaint.color;player.expression=appliedPaint.expression;
+  player.style={shell:appliedPaint.shell,coating:appliedPaint.coating,badge:appliedPaint.badge};
+}
 function appearance() {
-  if(room) room.send('appearance',{color:prefs.color,expression:prefs.expression});
+  if(room)room.send('appearance',{color:appliedPaint.color,expression:appliedPaint.expression,style:appliedPaint});
 }
 function setRoom(active:Room|NearbyRoom,address:string,generation:number){
   room=active;
@@ -883,6 +908,12 @@ async function connect(kind:'host'|'join'|'resume-room'|'reconnect'){
 document.addEventListener('click',event=>{
   const target=(event.target as Element).closest<HTMLButtonElement>('button');
   if(!target||target.disabled)return;
+  if(target.dataset.paint&&panel==='customize'){
+    studioPaint=readPaint({...studioPaint,[target.dataset.paint]:Number(target.dataset.tone)});
+    renderPanel();return;
+  }
+  if(target.dataset.presetLoad!==undefined){const saved=preset(Number(target.dataset.presetLoad));if(saved){studioPaint={...saved};renderPanel();}return;}
+  if(target.dataset.presetSave!==undefined){try{preset(Number(target.dataset.presetSave),studioPaint);renderPanel();text('studio-status','Preset saved.');}catch{text('studio-status','Could not save this preset.');}return;}
   if(target.dataset.hotbar!==undefined){equipped=Number(target.dataset.hotbar);renderHotbar();return;}
   if(target.dataset.ingredient){const id=target.dataset.ingredient as import('../shared/crafting.js').Item;craft.selected=craft.selected===id?undefined:id;renderPanel();return;}
   if(target.dataset.craftCell!==undefined){craft.place(Number(target.dataset.craftCell));renderPanel();return;}
@@ -898,6 +929,7 @@ document.addEventListener('click',event=>{
   }
   if(target.dataset.worldAction){void worldAction(target.dataset.worldAction,target.dataset.worldId);return;}
   if(target.dataset.mapScale){adjustMap(target.dataset.mapScale);return;}
+  if(target.dataset.mapLevel==='all'||target.dataset.mapLevel==='ground'||target.dataset.mapLevel==='upper'){mapLevel=target.dataset.mapLevel;renderPanel();redrawMap();return;}
   if(target.dataset.mapFilter!==undefined){mapFilter=target.dataset.mapFilter as Filter;renderPanel();redrawMap();return;}
   if(target.dataset.settingsTab){settingsTab=target.dataset.settingsTab;renderPanel();return;}
   const control=target.dataset.toggle as 'jumpLeft'|'antialias'|'shadows'|'reflections'|'vegetation'|'particles'|'post'|'haptics'|'minimap'|'rotateMap'|'tutorials'|'leftHand'|'subtitles'|'largeText'|'reducedMotion'|undefined;
@@ -954,6 +986,12 @@ document.addEventListener('click',event=>{
       status.textContent=tr('Server reachable')+' · '+Math.round(performance.now()-now)+' ms';
     }).catch(()=>{status.textContent=tr('Could not reach the server health endpoint.');});
     return;
+  }
+  if(name==='studio-reset'){studioPaint={...factoryPaint};renderPanel();return;}
+  if(name==='studio-turn'||name==='studio-near'||name==='studio-far'){view.moveStudio(name==='studio-turn'?.45:0,name==='studio-near'?-.3:name==='studio-far'?.3:0);return;}
+  if(name==='studio-apply'){
+    try{localStorage.setItem('lu:chassis',JSON.stringify(studioPaint));}catch{text('studio-status','Could not save this appearance.');return;}
+    appliedPaint={...studioPaint};setPlayerPaint();appearance();text('studio-status','Appearance applied.');return;
   }
   if(name==='world-import-file'){el<HTMLInputElement>('world-import').click();return;}
   if(name==='world-create'||name==='world-delete-confirm'||name==='world-rename-confirm'){void worldAction(name,selectedWorld);return;}
@@ -1013,6 +1051,7 @@ document.addEventListener('click',event=>{
 });
 el('panel-content').addEventListener('input',event=>{
   const target=event.target as HTMLInputElement|HTMLSelectElement;
+  if(target.id==='studio-expression'){studioPaint=readPaint({...studioPaint,expression:Number(target.value)});return;}
   if(target.id==='craft-split'){craft.stackLimit=Math.max(1,Math.min(64,parseInt(target.value,10)||1));return;}
   if(target.id==='world-import'){
     const file=(target as HTMLInputElement).files?.[0];
@@ -1055,6 +1094,25 @@ function adjustMap(action:string){
   redrawMap();
 }
 const mapInput=el('panel-content');
+let studioDrag:{id:number;x:number}|undefined;
+mapInput.addEventListener('pointerdown',event=>{
+  const region=(event.target as Element).closest<HTMLElement>('#studio-orbit');
+  if(!region||!ready)return;
+  region.setPointerCapture(event.pointerId);studioDrag={id:event.pointerId,x:event.clientX};
+});
+mapInput.addEventListener('pointermove',event=>{
+  if(!studioDrag||event.pointerId!==studioDrag.id)return;
+  view.moveStudio((studioDrag.x-event.clientX)*.013,0);studioDrag.x=event.clientX;
+});
+for(const type of ['pointerup','pointercancel','lostpointercapture'])mapInput.addEventListener(type,()=>{studioDrag=undefined;});
+mapInput.addEventListener('wheel',event=>{
+  if((event.target as Element).closest('#studio-orbit')){event.preventDefault();view.moveStudio(0,event.deltaY*.004);}
+},{passive:false});
+mapInput.addEventListener('keydown',event=>{
+  if((event.target as HTMLElement).id!=='studio-orbit')return;
+  if(event.key==='ArrowLeft'||event.key==='ArrowRight'){event.preventDefault();view.moveStudio(event.key==='ArrowLeft'?.18:-.18,0);}
+  if(event.key==='ArrowUp'||event.key==='ArrowDown'){event.preventDefault();view.moveStudio(0,event.key==='ArrowUp'?-.21:.21);}
+});
 mapInput.addEventListener('dragstart',event=>{
   const ingredient=(event.target as HTMLElement).closest<HTMLElement>('[data-ingredient]');
   if(ingredient&&!ingredient.hasAttribute('disabled'))event.dataTransfer?.setData('text/plain',ingredient.dataset.ingredient!);
@@ -1203,6 +1261,11 @@ function frame(now:number){
     audioFrame(draw,player,region,!!film(),title||!!panel||film()?.pausedAt!==undefined,others.values(),
       [camera.x,camera.y,camera.z],[direction.x,direction.y,direction.z],region==='garden'&&climate(locationChapter(progress),worldTime,region).weather==='rain');
   }
+  if(panel==='customize'){
+    view.renderStudio(draw,{...player,style:studioPaint,color:studioPaint.color,expression:studioPaint.expression});
+    return;
+  }
+  if(panel&&['worlds','world-new','map','journal','inventory','workshop','craft','lobby','multiplayer','story','credits','help'].includes(panel))return;
   view.render(draw,title?now/1000:worldTime+(multiplayer?Math.min(.11,Math.max(0,now-networkFrameAt)/1000):0),progress,player,others,input.radius,input.rotation,input.pitch,title,prefs.fps,trackedStation,prefs.reducedMotion,waypoints.get(locationChapter(progress)),panel==='customize');
 }
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&ready&&!title&&activeWorld)void persist();});
@@ -1212,9 +1275,10 @@ async function boot(){
   document.body.classList.toggle('large-subtitles',prefs.largeText);
   window.LittleUnitsNearby?.frameRate(prefs.fps);
   try {
-    const results=await Promise.allSettled([loadRobot(),initPhysics(),Promise.all(soloSlots.map(async id=>[id,await readSave(id)] as const)),readWorlds()]);
+    const results=await Promise.allSettled([loadRobot(),initPhysics(),Promise.all(soloSlots.map(async id=>[id,await readSave(id)] as const)),readWorlds(),prepareWorkshop(prefs.quality<2)]);
     if(results[0].status==='rejected')throw results[0].reason;
     if(results[1].status==='rejected')throw results[1].reason;
+    if(results[4].status==='rejected')throw results[4].reason;
     if(results[2].status==='fulfilled'){
       for(const [id,value] of results[2].value)if(value)saves.set(id,value);
       save=saves.get(slot)??null;
@@ -1225,13 +1289,14 @@ async function boot(){
     physics=new Physics();
     view=new View(el<HTMLCanvasElement>('world'),prefs.quality);
     view.configure(prefs);
-    player.color=prefs.color;player.expression=prefs.expression;
+    setPlayerPaint();
     applyControlStyle();
     ready=true;
     button('play').disabled=false;
     button('continue').disabled=!save&&!worlds.has(lastWorld);
     if(panel.startsWith('world')||panel==='story')renderPanel();
-    if(saveStatus) text('boot',saveStatus);else hide('boot',true);
+    if(saveStatus)notify(saveStatus);
+    hide('loading-screen',true);
     requestAnimationFrame(frame);
     const invited=new URLSearchParams(location.search).get('room');
     if(!android&&invited&&/^[A-Za-z0-9_-]{1,24}$/.test(invited)){

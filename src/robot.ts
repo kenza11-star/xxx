@@ -4,6 +4,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { contactMaterial } from './scenery.js';
 import type { Player } from '../shared/rules.js';
 
+const shellColors=[0,0x7a4b3b,0x3e6556,0x7c8186];
 const faces=[0xeafaff,0xffc984,0x9bffd0,0xe4caff];
 const expressionScale=[[1,1],[1.17,.78],[.91,.71],[1.25,1.22],[1.06,.81],[1,.25],[1.14,.56],[.86,.38],[1,.66]];
 let source:Awaited<ReturnType<GLTFLoader['loadAsync']>>;
@@ -21,8 +22,10 @@ export class Robot {
   private sensor=new T.Group();
   private activeRide:ReturnType<typeof rideModel>|null=null;
   private rideKind='';
-  private lastFinish=-1;
-  private bodyMaterials=new Map<T.MeshStandardMaterial,number>();
+  private finishKey='';
+  private bodyMaterials=new Map<T.MeshStandardMaterial,{color:T.Color;roughness:number;metalness:number}>();
+  private marker=new T.Group();
+  private markerFace!:T.MeshStandardMaterial;
   private cargo=new T.Group();
   private shadow=new T.Mesh(new T.PlaneGeometry(1.55,1.2),contactMaterial());
   private mixer=new T.AnimationMixer(this.model);
@@ -46,7 +49,7 @@ export class Robot {
     return result;
   }
   constructor(private readonly idleOffset=0) {
-    this.root.add(this.chassis,this.model,this.cargo,this.shadow,this.sensor);
+    this.root.add(this.chassis,this.model,this.cargo,this.shadow,this.sensor,this.marker);
     this.shadow.rotation.x=-Math.PI/2;
     this.shadow.position.y=.035;
     this.model.scale.setScalar(.69);
@@ -57,7 +60,7 @@ export class Robot {
       node.castShadow=true;node.receiveShadow=true;
       if(this.eyes.includes(node)||!(node.material instanceof T.MeshStandardMaterial))return;
       node.material=node.material.clone();
-      this.bodyMaterials.set(node.material,node.material.color.getHex());
+      this.bodyMaterials.set(node.material,{color:node.material.color.clone(),roughness:node.material.roughness,metalness:node.material.metalness});
     });
     this.idle.play();this.idle.time=idleOffset;
     const cart=(geometry:T.BufferGeometry,color:number,x:number,y:number,z:number)=>{
@@ -69,6 +72,8 @@ export class Robot {
     };
     this.cargo.add(cart(new T.BoxGeometry(.59,.38,.48),0xdc9d54,0,.52,.53));
     this.cargo.add(cart(new T.BoxGeometry(.6,.08,.49),0x252b25,0,.72,.53));
+    const marker=cart(new T.BoxGeometry(.16,.125,.045),0xf5be7c,.22,.51,.307);
+    this.markerFace=marker.material;this.marker.add(marker);
     this.sensor.add(cart(new T.BoxGeometry(.19,.14,.094),0x456866,.19,.55,.22));
     this.sensor.add(cart(new T.BoxGeometry(.15,.04,.022),0xa7c0a9,.19,.57,.272));
     cart(new T.BoxGeometry(1.3,.29,1.92),0xa95f39,0,.33,0);
@@ -104,7 +109,7 @@ export class Robot {
     const waving=p.actionTime>0&&['Wave','Thanks','Over here','Need help','Ready'].includes(p.action);
     const stride=Math.sin(this.phase);
     const energy=this.drive*ease(.56,.85,this.runBlend);
-    const airborne=p.grounded?0:p.motion==='jump'?1:.68;
+    const airborne=p.grounded?0:p.motion==='jump'?1:.59;
     this.shadow.visible=p.grounded&&!p.vehicle;
     const driving=p.ride?.seat==='driver'?p.ride.kind:'';
     this.chassis.visible=p.vehicle&&!p.ride;
@@ -114,12 +119,23 @@ export class Robot {
     }
     this.activeRide?.tint(paint);
     this.activeRide?.update(dt,p.speed,p.grounded);
-    if(this.lastFinish!==finish)for(const [material,original] of this.bodyMaterials){
-      if(original===0x000000)continue;
-      material.color.setHex(original);
-      if(finish)material.color.lerp(new T.Color(finish===1?0x527371:0x99644a),.43);
+    const style=p.style,finishKey=[finish,style?.shell,style?.coating].join('/');
+    if(this.finishKey!==finishKey){
+      this.finishKey=finishKey;
+      for(const [material,original] of this.bodyMaterials){
+        material.color.copy(original.color);material.roughness=original.roughness;material.metalness=original.metalness;
+        const bezel=['Graphite matte polymer','Satin graphite trim','Soft touch black'].includes(material.name);
+        if(!bezel)continue;
+        if(style?.shell)material.color.lerp(new T.Color(shellColors[style.shell]),.45);
+        else if(finish)material.color.lerp(new T.Color(finish===1?0x527371:0x99644a),.43);
+        if(style?.coating){
+          material.roughness=style.coating===1?.27:.79;
+          material.metalness=style.coating===1?.22:.04;
+        }
+      }
     }
-    this.lastFinish=finish;
+    this.marker.visible=!!style?.badge&&!p.vehicle;
+    if(this.marker.visible)this.markerFace.color.setHex(style?.badge===1?0xf5be7c:0x8de3ce);
     this.sensor.visible=scanner;
     this.sensor.position.y=p.vehicle?.44:0;
     this.cargo.visible=p.cargo&&!sharedCargo;

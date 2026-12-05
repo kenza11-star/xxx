@@ -279,6 +279,7 @@ public final class MainActivity extends Activity {
         if (path.endsWith(".js")) return "text/javascript";
         if (path.endsWith(".css")) return "text/css";
         if (path.endsWith(".webmanifest")) return "application/manifest+json";
+        if (path.endsWith(".json")) return "application/json";
         if (path.endsWith(".glb")) return "model/gltf-binary";
         if (path.endsWith(".ogg")) return "audio/ogg";
         if (path.endsWith(".wasm")) return "application/wasm";
