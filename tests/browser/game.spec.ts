@@ -125,11 +125,8 @@ test('two browsers join a room, sync objective changes, and reconnect',async({br
   await expect(host.locator('#squad')).toContainText('1/4');
   await openNetwork(guest);
   await guest.getByRole('button',{name:'Reconnect',exact:true}).click();
-  await expect.poll(async()=>guest.evaluate(()=>{
-    const status=document.getElementById('connection-status')?.textContent;
-    return status?.startsWith('Connection failed')?status:document.getElementById('squad')?.textContent;
-  }),{timeout:25000}).toContain('2/4');
-  await expect(guest.locator('#squad')).toContainText('2/4');
+  // The hidden network form can retain a past notice. The squad HUD is driven by live frames.
+  await expect(guest.locator('#squad')).toContainText('2/4',{timeout:25000});
   await expect(guest.getByRole('button',{name:'Resume film'})).toBeVisible();
   await host.getByRole('button',{name:'Skip film'}).click();
   await expect(guest.locator('#cinematic')).toBeHidden();

@@ -1,26 +1,25 @@
-# V5 overhaul status
+# Little Units V5.1 development status
 
-V5 is a playable development build. It keeps the original robot GLB, ten-chapter V4 campaign, earlier campaign checkpoints, and the Colyseus and Android nearby transports.
+## Playable build
 
-## Implemented
+V5.1 replaces the menu, settings, pause, HUD, lobby and game workspaces. The character studio previews the original robot with orbit, zoom, finishes, expressions, accessories and saved presets. The published Android APK carries version 5.1.0 and source revision `688c2fe`. The ten-chapter V4 campaign and the older campaigns keep their existing checkpoint routes.
 
-- The animated title leads to dedicated worlds, settings, map, crafting and multiplayer screens. In-game selectors and confirmations use game UI. Android’s document provider handles importing and exporting files.
-- Worlds have separate IndexedDB records, four modes, three difficulty levels, playtime and exploration statistics. Duplicate, rename, confirmed delete, import and export are available.
-- Survey maps use Rapier layout data, hide unvisited cells, and show actual objectives, players, resources and services. Players can pan, zoom, filter, place waypoints and use a rotating minimap.
-- Touch controls support a configurable dead zone, 360-degree input, left-hand mirroring, cluster position, scale and opacity, and optional vibration. Movement uses acceleration, short jump buffering and coyote time.
-- Crafting uses 2×2 and 3×3 grids, stack allocation, shaped and shapeless blueprints, mirroring, batch preview and atomic consumption. Storage, consumables, equipment upgrades and panel kits interact with game state. Room authority validates crafting and storage.
-- All six districts have added fixtures with matching collision. High-detail texture variants, wear decals, configurable post-processing and resolution controls complement existing HDRI, PBR, weather and bloom.
-- The live lobby shows four slots, readiness and measured round-trip latency. The host can change shared spending. Online hosts pick a difficulty when creating a new room.
+Twelve licensed PBR models dress the Workshop, including the shelves, desk, drill press and tool chests. Mobile presets use simplified versions of these meshes with the same textures. The bench adds a climb route and a magnet-operated calibration drawer with a single-use reward. The map can filter its real collision layout and markers by elevation. Personal and workbench crafting retain 2×2 and 3×3 patterns, stack handling, storage, and authoritative ingredient transactions.
 
-## Verification
+The supplied robot and the runtime GLB match byte for byte. Its file contains 23 nodes, 16 meshes, seven materials and three animation clips. Runtime locomotion and screen expressions retain that mesh. A separate purchased model path was not provided.
 
-The V5 regression run passed 35 automated tests and eight Playwright tests. The signed Android build was verified by apksigner. Chromium also loaded the packaged HTML, assets, cinematics and checkpoints offline. Chromium ANGLE SwiftShader at 860 × 393 measured 8–15 FPS on Low and 2–3 FPS on Medium with the Workshop rendered behind Settings. The measurements describe software rendering on this environment.
+## Recording and deployment findings
+
+The three recordings show an earlier screen layout, and two show Android's native picker. The published V5 APK already implements the custom picker. The installed version or origin used for the recordings is unknown. No Vercel project for the repository was visible to the connected account, and GitHub returned no deployments. The production web URL and its served commit remain unverified.
+
+The current web build writes `/build-info.json` and displays its revision in the main menu and credits. The service worker fetches navigations through the network first, fetches fresh offline assets during installation and uses its cache offline. The GitHub Android artifact was fetched back and matched the signed local build.
+
+[Mobile-landscape comparisons and verification notes](verification/v5.1/README.md)
 
 ## Remaining work
 
-- Profile sustained 30 FPS on a physical POCO C71 with Android 15 and stress-test large multiplayer scenes. Validate Android Bluetooth, hotspot, the document picker, and tactile feedback on hardware.
-- Add automatic LAN service discovery where supported. Browser LAN currently uses a manual host address, and Android nearby uses a shared code or paired Bluetooth device. Local worlds and authoritative room checkpoints are stored separately.
-- Improve per-region streaming granularity. District scenery already unloads on transition. Intra-district streaming, GPU block-compressed textures, selective height mapping and dedicated local reflection probes remain open.
-- Extend the authored districts with more hidden paths, operable doors and unique props. More world sizes and procedural seeds depend on a procedural generator.
-- Bind individual touch buttons freely. V5 can change both control cluster positions, button order, scale, opacity and handedness. The current robot uses battery as its recovery resource. A separate health system, custom hotbar remapping and broader equipment durability remain open.
-- Continue older backlog items including full IK, rigid-body wheel suspension, cross-district NPC schedules, distinct chapter score arrangements and Android PNG photo export.
+- Measure sustained FPS, memory and heat on a physical POCO C71 running Android 15. Test Bluetooth, hotspot, vibration and the Android document picker on phones. Browser touch emulation cannot confirm those platform paths.
+- Expand the Bedroom, Backyard, Kitchen, Underground and Digital World art passes. The V5.1 model replacement covers the Workshop. Some Workshop architecture and mechanical pieces still use existing authored meshes.
+- Add GPU block-compressed materials and finer streaming within each district. District changes already release prior scenery, and Workshop props use reduced geometry and deferred loading.
+- Extend per-button placement. The current HUD can move both clusters, order action buttons and set opacity, scale, dead zone and handedness. Build a larger set of equipment durability and advanced crafting mechanics on the current recipe system.
+- Automatic LAN discovery, full foot IK, rigid-body wheel suspension and physical Android photo export remain open from earlier versions.

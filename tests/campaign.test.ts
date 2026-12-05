@@ -224,6 +224,23 @@ test('V3 conveyor controls and exit are reachable over solid service stairs',()=
   assert.equal(progress.chapter,14);
 });
 
+test('reaches the Workshop calibration drawer over its physical service steps',()=>{
+  const {world,progress,player,walk,wait}=expedition(4);
+  walk(11.4,5.5);
+  walk(11.4,4.25);
+  walk(11.4,3.2,true);
+  wait(25);
+  assert.ok(player.y>.85);
+  walk(11.4,2.6,true);
+  wait(25);
+  assert.ok(player.y>1.5);
+  act(progress,player,[player],{id:'bench-slide',kind:'climb'},world.time);
+  wait(16);
+  assert.ok(player.y>3.65);
+  assert.match(act(progress,player,[player],{id:'bench-latch',kind:'magnet'},world.time),/slides open/);
+  assert.match(act(progress,player,[player],{id:'bench-cache',kind:'collect'},world.time),/spare circuits/);
+});
+
 test('walks the complete V4 campaign through actual Rapier scenery to a secret ending',()=>{
   const {world,progress,player,walk,wait,use,at}=expedition(4);
   const skip=()=> {

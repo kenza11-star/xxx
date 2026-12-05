@@ -2,6 +2,12 @@
 
 Little Units is a third-person 3D adventure for one to four robots in an oversized house. **Play** starts the ten-chapter campaign. V1–V3 checkpoints continue their original routes.
 
+## V5.1 Reconstruction
+
+The Workshop now contains licensed PBR furniture, equipment and an optional calibration drawer route. Climb the service steps at the large desk and aim the magnet at the drawer latch. The dedicated **Customize** studio lets you orbit and zoom the original robot, preview finishes and expressions, and save presets. The survey map can filter ground-level and upper-level fixtures.
+
+[Mobile landscape screenshots and verified Android build](verification/v5.1/README.md)
+
 ## V5 Overhaul
 
 **Worlds** manages independent local saves. Choose a story campaign, a sandbox with quick district travel, exploration with the survey scanner, or creative with free construction and crafting. Difficulty adjusts environmental battery drain. The house uses authored districts. World cards show playtime and gameplay thumbnails. Duplicate a world before branching a playthrough or export it as JSON to back it up. Older checkpoints remain in **Chapters and saves**.
@@ -119,6 +125,8 @@ Run the game server on a computer with the production build. Connect the players
 ### Vercel frontend
 
 Import this repository as a Vite project. The included configuration builds the static frontend and publishes `dist`. Set `VITE_MULTIPLAYER_URL` to the public HTTPS address of the separate multiplayer server if co-op should connect there by default. Players can also enter a server address themselves. The first successful visit downloads the offline files. An HTTPS deployment or localhost can install the PWA. A plain HTTP LAN address can serve the game and same-origin multiplayer.
+
+After deployment, open `/build-info.json` to check that `revision` matches the source commit the host built. The same revision appears in the title screen and credits. Vercel is configured to serve the release marker without cache.
 
 ### Multiplayer server
 
