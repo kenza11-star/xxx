@@ -681,5 +681,626 @@
     0
    ]
   }
+ },
+ "stairs_grand": {
+  "lods": [
+   {
+    "file": "stairs_grand.glb",
+    "triangles": 2024,
+    "bytes": 370820
+   },
+   {
+    "file": "stairs_grand.lod1.glb",
+    "triangles": 1496,
+    "bytes": 326624
+   }
+  ],
+  "size": [
+   5.526,
+   3.268,
+   3.46
+  ],
+  "collision": {
+   "size": [
+    5.4,
+    3,
+    3.4
+   ],
+   "center": [
+    2.7,
+    1.5,
+    0
+   ],
+   "ramp": true
+  }
+ },
+ "circuit_terminal": {
+  "lods": [
+   {
+    "file": "circuit_terminal.glb",
+    "triangles": 1212,
+    "bytes": 305900
+   },
+   {
+    "file": "circuit_terminal.lod1.glb",
+    "triangles": 156,
+    "bytes": 217716
+   }
+  ],
+  "size": [
+   0.9,
+   1.6,
+   0.628
+  ],
+  "collision": {
+   "size": [
+    0.9,
+    1.6,
+    0.6
+   ],
+   "center": [
+    0,
+    0.8,
+    0
+   ]
+  }
+ },
+ "conveyor": {
+  "lods": [
+   {
+    "file": "conveyor.glb",
+    "triangles": 2024,
+    "bytes": 322496
+   },
+   {
+    "file": "conveyor.lod1.glb",
+    "triangles": 920,
+    "bytes": 264632
+   }
+  ],
+  "size": [
+   4.275,
+   0.8,
+   0.91
+  ],
+  "collision": {
+   "size": [
+    4.4,
+    0.8,
+    0.9
+   ],
+   "center": [
+    0,
+    0.4,
+    0
+   ]
+  }
+ },
+ "ladder": {
+  "lods": [
+   {
+    "file": "ladder.glb",
+    "triangles": 960,
+    "bytes": 62272
+   },
+   {
+    "file": "ladder.lod1.glb",
+    "triangles": 704,
+    "bytes": 50508
+   }
+  ],
+  "size": [
+   0.135,
+   3.2,
+   0.5
+  ],
+  "collision": {
+   "size": [
+    0.5,
+    3.2,
+    0.5
+   ],
+   "center": [
+    0,
+    1.6,
+    0
+   ]
+  }
+ },
+ "lamp_arm": {
+  "lods": [
+   {
+    "file": "lamp_arm.glb",
+    "triangles": 664,
+    "bytes": 233700
+   },
+   {
+    "file": "lamp_arm.lod1.glb",
+    "triangles": 356,
+    "bytes": 222824
+   }
+  ],
+  "size": [
+   0.98,
+   1.012,
+   0.228
+  ],
+  "collision": {
+   "size": [
+    0.3,
+    1,
+    0.3
+   ],
+   "center": [
+    0.2,
+    0.5,
+    0
+   ]
+  }
+ },
+ "launch_pad": {
+  "lods": [
+   {
+    "file": "launch_pad.glb",
+    "triangles": 1556,
+    "bytes": 278624
+   },
+   {
+    "file": "launch_pad.lod1.glb",
+    "triangles": 320,
+    "bytes": 208652
+   }
+  ],
+  "size": [
+   3.2,
+   0.17,
+   3.2
+  ],
+  "collision": {
+   "size": [
+    3.2,
+    0.16,
+    3.2
+   ],
+   "center": [
+    0,
+    0.08,
+    0
+   ]
+  }
+ },
+ "mirror_wall": {
+  "lods": [
+   {
+    "file": "mirror_wall.glb",
+    "triangles": 276,
+    "bytes": 227408
+   },
+   {
+    "file": "mirror_wall.lod1.glb",
+    "triangles": 232,
+    "bytes": 222932
+   }
+  ],
+  "size": [
+   3.8,
+   3.06,
+   0.105
+  ],
+  "collision": {
+   "size": [
+    3.8,
+    3,
+    0.1
+   ],
+   "center": [
+    0,
+    1.5,
+    0
+   ]
+  }
+ },
+ "neural_rig": {
+  "lods": [
+   {
+    "file": "neural_rig.glb",
+    "triangles": 1428,
+    "bytes": 287816
+   },
+   {
+    "file": "neural_rig.lod1.glb",
+    "triangles": 740,
+    "bytes": 255704
+   }
+  ],
+  "size": [
+   2.7,
+   2.2,
+   2
+  ],
+  "collision": {
+   "size": [
+    2.6,
+    2,
+    2
+   ],
+   "center": [
+    0,
+    1,
+    0
+   ]
+  }
+ },
+ "overview_table": {
+  "lods": [
+   {
+    "file": "overview_table.glb",
+    "triangles": 532,
+    "bytes": 247516
+   },
+   {
+    "file": "overview_table.lod1.glb",
+    "triangles": 292,
+    "bytes": 228400
+   }
+  ],
+  "size": [
+   3,
+   1.49,
+   2
+  ],
+  "collision": {
+   "size": [
+    3,
+    0.9,
+    2
+   ],
+   "center": [
+    0,
+    0.45,
+    0
+   ]
+  }
+ },
+ "press": {
+  "lods": [
+   {
+    "file": "press.glb",
+    "triangles": 912,
+    "bytes": 249428
+   },
+   {
+    "file": "press.lod1.glb",
+    "triangles": 636,
+    "bytes": 234692
+   }
+  ],
+  "size": [
+   1.8,
+   2.175,
+   1.2
+  ],
+  "collision": {
+   "size": [
+    2,
+    2.2,
+    1.2
+   ],
+   "center": [
+    0.1,
+    1.1,
+    0
+   ]
+  }
+ },
+ "pump": {
+  "lods": [
+   {
+    "file": "pump.glb",
+    "triangles": 1252,
+    "bytes": 251788
+   },
+   {
+    "file": "pump.lod1.glb",
+    "triangles": 464,
+    "bytes": 222940
+   }
+  ],
+  "size": [
+   1.65,
+   1.35,
+   0.7
+  ],
+  "collision": {
+   "size": [
+    1.5,
+    1.4,
+    0.7
+   ],
+   "center": [
+    0.2,
+    0.5,
+    0
+   ]
+  }
+ },
+ "record_pedestal": {
+  "lods": [
+   {
+    "file": "record_pedestal.glb",
+    "triangles": 616,
+    "bytes": 226904
+   },
+   {
+    "file": "record_pedestal.lod1.glb",
+    "triangles": 264,
+    "bytes": 209320
+   }
+  ],
+  "size": [
+   0.8,
+   1.693,
+   0.761
+  ],
+  "collision": {
+   "size": [
+    0.8,
+    1.1,
+    0.8
+   ],
+   "center": [
+    0,
+    0.55,
+    0
+   ]
+  }
+ },
+ "repair_cradle": {
+  "lods": [
+   {
+    "file": "repair_cradle.glb",
+    "triangles": 496,
+    "bytes": 249372
+   },
+   {
+    "file": "repair_cradle.lod1.glb",
+    "triangles": 484,
+    "bytes": 247580
+   }
+  ],
+  "size": [
+   1.4,
+   2.12,
+   1.2
+  ],
+  "collision": {
+   "size": [
+    1.6,
+    2.1,
+    1.2
+   ],
+   "center": [
+    0,
+    1,
+    0
+   ]
+  }
+ },
+ "sealed_door": {
+  "lods": [
+   {
+    "file": "sealed_door.glb",
+    "triangles": 2624,
+    "bytes": 309560
+   },
+   {
+    "file": "sealed_door.lod1.glb",
+    "triangles": 696,
+    "bytes": 241372
+   }
+  ],
+  "size": [
+   3.6,
+   3.6,
+   0.56
+  ],
+  "collision": {
+   "size": [
+    3.6,
+    3.6,
+    0.5
+   ],
+   "center": [
+    0,
+    1.8,
+    0
+   ]
+  }
+ },
+ "smelter": {
+  "lods": [
+   {
+    "file": "smelter.glb",
+    "triangles": 916,
+    "bytes": 251420
+   },
+   {
+    "file": "smelter.lod1.glb",
+    "triangles": 436,
+    "bytes": 229504
+   }
+  ],
+  "size": [
+   1.75,
+   3.33,
+   1.5
+  ],
+  "collision": {
+   "size": [
+    1.7,
+    3.4,
+    1.5
+   ],
+   "center": [
+    0,
+    1.7,
+    0
+   ]
+  }
+ },
+ "storage_shelf": {
+  "lods": [
+   {
+    "file": "storage_shelf.glb",
+    "triangles": 704,
+    "bytes": 263752
+   },
+   {
+    "file": "storage_shelf.lod1.glb",
+    "triangles": 528,
+    "bytes": 249368
+   }
+  ],
+  "size": [
+   2.05,
+   2.2,
+   0.62
+  ],
+  "collision": {
+   "size": [
+    2.1,
+    2.2,
+    0.6
+   ],
+   "center": [
+    0,
+    1.1,
+    0
+   ]
+  }
+ },
+ "transit_gate": {
+  "lods": [
+   {
+    "file": "transit_gate.glb",
+    "triangles": 2040,
+    "bytes": 325816
+   },
+   {
+    "file": "transit_gate.lod1.glb",
+    "triangles": 608,
+    "bytes": 236192
+   }
+  ],
+  "size": [
+   5.2,
+   4.3,
+   5.2
+  ],
+  "collision": {
+   "size": [
+    5.2,
+    4.4,
+    1
+   ],
+   "center": [
+    0,
+    2.2,
+    0
+   ]
+  }
+ },
+ "vehicle_bay": {
+  "lods": [
+   {
+    "file": "vehicle_bay.glb",
+    "triangles": 2360,
+    "bytes": 607528
+   },
+   {
+    "file": "vehicle_bay.lod1.glb",
+    "triangles": 796,
+    "bytes": 554760
+   }
+  ],
+  "size": [
+   4.2,
+   1.8,
+   2.6
+  ],
+  "collision": {
+   "size": [
+    4.2,
+    1.4,
+    2.6
+   ],
+   "center": [
+    0,
+    0.7,
+    0
+   ]
+  }
+ },
+ "wall_display": {
+  "lods": [
+   {
+    "file": "wall_display.glb",
+    "triangles": 172,
+    "bytes": 220292
+   },
+   {
+    "file": "wall_display.lod1.glb",
+    "triangles": 100,
+    "bytes": 212148
+   }
+  ],
+  "size": [
+   3.2,
+   2.65,
+   0.157
+  ],
+  "collision": {
+   "size": [
+    3.2,
+    2.7,
+    0.12
+   ],
+   "center": [
+    0,
+    1.35,
+    0
+   ]
+  }
+ },
+ "water_channel": {
+  "lods": [
+   {
+    "file": "water_channel.glb",
+    "triangles": 872,
+    "bytes": 267400
+   },
+   {
+    "file": "water_channel.lod1.glb",
+    "triangles": 144,
+    "bytes": 207376
+   }
+  ],
+  "size": [
+   4,
+   0.4,
+   1.3
+  ],
+  "collision": {
+   "size": [
+    4,
+    0.45,
+    1.3
+   ],
+   "center": [
+    0,
+    0.22,
+    0
+   ]
+  }
  }
 }
