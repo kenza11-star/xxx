@@ -10,3 +10,4 @@ build-android/
 *.jks
 *.keystore
 *.p12
+build-check/

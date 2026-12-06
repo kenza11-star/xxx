@@ -15,7 +15,10 @@
     "build": "vite build && npm run build:server",
     "build:android": "bash scripts/build-android.sh",
     "build:server": "tsc -p tsconfig.server.json",
-    "start": "node build-server/server/index.js"
+    "start": "node build-server/server/index.js",
+    "build:kit": "node tools/build-kit.mjs",
+    "preview:kit": "node tools/preview-kit.mjs kit-preview.png",
+    "test:kit": "tsc -p tsconfig.kit.json && echo '{\"type\":\"module\"}' > build-check/package.json && node --test tests/kit.test.mjs"
   },
   "dependencies": {
     "@colyseus/core": "~0.16.24",

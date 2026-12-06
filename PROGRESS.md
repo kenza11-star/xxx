@@ -1,3 +1,35 @@
+# Little Units · Workshop rebuild: status (Phase 1)
+
+Written honestly: this session had **no network for npm**, so `three`, `vite`, `rapier3d`, `colyseus` and Playwright browsers for the game could not be installed. The renderer, UI and multiplayer layers were therefore **not rebuilt and not run**. Everything below marked DONE was executed and tested here.
+
+## DONE and verified (run with `tsc` + `node --test`)
+
+- `shared/facility/*`: data-driven Workshop with 5 levels (L3, L2, L1, B1, B2), 25 rooms inside the 200 × 200 m footprint, 40+ links (corridors, bridge, tunnels, stairs, 3 lifts, ladder, secret passage, unlockable shortcuts), permission-gated access, generated collision/wall geometry with door openings, atrium void, reachability and route finding, 2D map SVG generated from the same geometry (fog of war, locks, markers) and isometric projection.
+- `shared/facility/missions.ts`: all 12 Workshop missions as a pure reducer. A scripted single-player run completes the whole campaign, unlocks the next map and never enters the sealed XIT6 chamber. The test found and fixed a real softlock (player stranded on B2 during lockdown); stairwells were added.
+- `shared/facility/director.ts`: deterministic, local XIT6 director (no LLM). XIT6 is unnamed in broadcasts until the Unknown Authority chapter and no boss encounter exists.
+- `shared/facility/power.ts`: reactor power-distribution puzzle, proven solvable by brute force.
+- `shared/code/*`: extensible registry of 32 languages (verified years and creators, valid sample programs), lossless highlighter with XSS-safe HTML, completion, sandboxed LU-ASM VM, LU-BOT robot interpreter, circuit evaluator, 10 challenges (beginner and advanced; every starter fails and every reference solution passes), 9 predict-the-output quizzes (Python/JS answers executed in tests). All execution is in-process interpreters with step, memory, output and size limits; no `eval`, no host access.
+- `tools/kit`, `tools/build-kit.mjs`: 22 modular GLB assets with 2 LODs each (bevelled geometry, metre-based UVs, normals, shared procedural PBR maps, emissive and glass materials, collision extras). Output in `public/assets/kit`. Contact sheet: `verification/workshop-rebuild/kit-preview.png` (rendered with a small raw-WebGL viewer, not the game).
+- Crafting reuses `shared/crafting.ts` (already shaped/shapeless, atomic); a test proves the Assembly Protocol materials craft the required items.
+- Tests: `npm test` (tsx, existing + `tests/facility.test.ts`, `tests/missions.test.ts`, `tests/code.test.ts`) and `npm run test:kit`. Here: 33 + 5 passing.
+
+## NOT DONE (exact list)
+
+1. Renderer integration: load `shared/facility` + kit GLBs in `src/` (three.js), room streaming, portal culling, instancing, baked lighting, HDRI/ACES/bloom, water, vegetation.
+2. 20 of 38 prop kits referenced by the layout are not modelled: circuit_terminal, conveyor, ladder, lamp_arm, launch_pad, mirror_wall, neural_rig, overview_table, press, pump, record_pedestal, repair_cradle, sealed_door, smelter, stairs_grand, storage_shelf, transit_gate, vehicle_bay, wall_display, water_channel. Existing assets are first-pass quality (stairs and planter need polish). Normal-map tangents are not exported.
+3. Removal of old district maps (`src/scenery.ts`, `shared/layout.ts`, `shared/campaign.ts` regions) and rewiring of `main.ts` to the new facility.
+4. Full UI/UX redesign (menu, lobby, studio, inventory, crafting, code terminal, map, settings, pause, loading), custom replacements for native controls.
+5. Character controller/camera collision/animation state machine on the new geometry; 5 camera modes; interactive 3D facility overview.
+6. Multiplayer sync of new state (doors, lifts, puzzles), save/load of campaign state, reconnection.
+7. Android/POCO C71 quality tiers and measurement. No FPS claim is made.
+8. Rendered screenshots (third-person, first-person, top-down, isometric, free camera) and `vite build`: impossible without dependencies. The Workshop acceptance gate is NOT passed.
+
+## Next session (needs network for `npm install`)
+
+`npm install`, `npm run typecheck`, then wire `shared/facility` into `src/` starting with floor/wall boxes from `buildLevel`, load kit GLBs per `room.props`, and add the Playwright screenshot suite.
+
+---
+
 # Little Units V5.2 development status
 
 ## Shipped in 5.2.0
