@@ -13,11 +13,14 @@ Written honestly: Bash has **no network for npm** (re-checked: DNS fails, only a
 - Crafting reuses `shared/crafting.ts` (already shaped/shapeless, atomic); a test proves the Assembly Protocol materials craft the required items.
 - `shared/facility/stream.ts`: Low/Medium/High/Ultra tiers with enforced triangle budgets (checked against the real kit manifest), portal-culling room streaming, GPU-instancing batches, adaptive-resolution controller. `save.ts`: versioned, checksummed, strictly validated save/load. `sync.ts`: host-authoritative 1-4 player co-op session (shared missions, per-player positions, shared breaker board, reconnection with token and missed-event replay).
 - Kit now has all 38 prop kits referenced by the layout (42 assets × 2 LODs). Contact sheets: `kit-preview.png`, `kit-preview-2.png`.
-- Tests: `npm test` (tsx, existing + `tests/facility.test.ts`, `tests/missions.test.ts`, `tests/code.test.ts`) and `npm run test:kit`. Here: 40 + 5 passing.
+- Tests: `npm test` (tsx, existing + `tests/facility.test.ts`, `tests/missions.test.ts`, `tests/code.test.ts`) and `npm run test:kit`. Here: 48 + 5 passing.
+
+- `shared/facility/controller.ts`: kinematic character controller (wall/door-gap/prop collision from kit boxes, void edges, gravity/jump, vertical-link use with permissions), animation state machine, five camera rigs (third with wall collision, first, top, isometric, free). 8 tests.
+- **Written but UNVERIFIED** (no three.js/bundler here; not type-checked or run, not wired into `main.ts`): `src/facility-scene.ts` (instanced facility geometry, kit GLB instancing, ACES, tier + portal streaming) and `src/facility-ui.ts` (tabbed pannable map, accessible custom select).
 
 ## NOT DONE (exact list)
 
-1. Renderer integration: load `shared/facility` + kit GLBs in `src/` (three.js), room streaming, portal culling, instancing, baked lighting, HDRI/ACES/bloom, water, vegetation.
+1. Compile, run and wire `src/facility-scene.ts` / `src/facility-ui.ts` into `main.ts`; baked lighting, HDRI, bloom, water shader, plant sway. Rapier is not used: the controller is custom and tested.
 2. Asset polish: all kits exist but are first-pass (stairs read thin, planter soil artifacts, transit-gate hologram orientation). Normal-map tangents are not exported. Textures are embedded per GLB (about 12 MB total); move to shared KTX2 later.
 3. Removal of old district maps (`src/scenery.ts`, `shared/layout.ts`, `shared/campaign.ts` regions) and rewiring of `main.ts` to the new facility.
 4. Full UI/UX redesign (menu, lobby, studio, inventory, crafting, code terminal, map, settings, pause, loading), custom replacements for native controls.
