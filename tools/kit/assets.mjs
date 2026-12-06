@@ -15,6 +15,9 @@ export const materials = {
   hologram: { color: [0.3, 0.7, 1, 0.28], metallic: 0, roughness: 0.2, emissive: [0.18, 0.45, 0.85], alpha: 'BLEND', doubleSided: true },
   rubber: { color: [0.04, 0.04, 0.045, 1], metallic: 0, roughness: 0.9 },
   leaf: { color: [0.2, 0.48, 0.2, 1], metallic: 0, roughness: 0.6, doubleSided: true },
+  mirror: { color: [0.95, 0.96, 0.98, 1], metallic: 1, roughness: 0.06 },
+  ember: { color: [0.3, 0.12, 0.05, 1], metallic: 0, roughness: 0.6, emissive: [0.7, 0.3, 0.1] },
+  water: { color: [0.25, 0.55, 0.75, 0.55], metallic: 0, roughness: 0.05, alpha: 'BLEND', doubleSided: true },
   soil: { color: [0.2, 0.14, 0.1, 1], metallic: 0, roughness: 0.95 },
 };
 const PI = Math.PI;
@@ -41,8 +44,8 @@ export const kit = {
     for (const s of [-1, 1]) { B(a, 'metal', s * 0.5, 1.5, 0, 0.98, 3.0, 0.06, 0.01); B(a, 'glass', s * 0.5, 2.2, 0.0, 0.7, 0.9, 0.03, 0); }
     B(a, 'accent', 0, 3.1, 0.16, 0.5, 0.04, 0.01, 0.003); B(a, 'dark_metal', 0, 0.01, 0, 2.4, 0.02, 0.3, 0.004); a.collision = { size: [2.6, 3.4, 0.3], center: [0, 1.7, 0] };
   },
-  stairs_straight: (a, q) => {
-    const n = 16, rise = 3.0 / n, run = 0.3375, w = 1.8;
+  stairs_straight: (a, q, w = 1.8) => {
+    const n = 16, rise = 3.0 / n, run = 0.3375;
     for (let i = 0; i < n; i++) { B(a, 'graphite', i * run + run / 2, (i + 1) * rise - 0.025, 0, run + 0.02, 0.05, w, 0.006); B(a, 'panel', i * run + run - 0.01, (i + 0.5) * rise, 0, 0.02, rise - 0.05, w - 0.1, 0.004); }
     const ang = Math.atan2(3.0, n * run), len = Math.hypot(3.0, n * run);
     for (const z of [-w / 2, w / 2]) { box(a, 'dark_metal', X0.at(n * run / 2, 1.5 - 0.15, z).rz(ang), len, 0.28, 0.06, 0.01); }
@@ -172,6 +175,114 @@ export const kit = {
     const seg = q.seg * 2; lathe(a, 'graphite', X0, [[0, 0], [1.2, 0], [1.2, 0.3], [1.1, 0.34], [0, 0.34]], seg); tube(a, 'accent', X0.at(0, 0.341, 0), 1.0, 0.95, 0.012, seg); tube(a, 'led', X0.at(0, 0.342, 0), 0.5, 0.48, 0.012, seg);
     if (q.detail) for (let i = 0; i < 3; i++) { const t = (i / 3) * PI * 2 + 0.5; B(a, 'dark_metal', Math.cos(t) * 1.45, 1.2, Math.sin(t) * 1.45, 0.08, 2.4, 0.08, 0.006); B(a, 'light_panel', Math.cos(t) * 1.4, 2.4, Math.sin(t) * 1.4, 0.2, 0.05, 0.12, 0.01); }
     a.collision = { size: [2.4, 0.34, 2.4], center: [0, 0.17, 0] };
+  },
+  stairs_grand: (a, q) => kit.stairs_straight(a, q, 3.4),
+  circuit_terminal: (a, q) => {
+    B(a, 'graphite', 0, 0.45, 0, 0.9, 0.9, 0.6, 0.012); box(a, 'dark_metal', X0.at(0, 1.0, -0.05).rx(-0.5), 0.9, 0.08, 0.6, 0.01); box(a, 'screen', X0.at(0, 1.03, -0.05).rx(-0.5).at(0, 0.045, 0), 0.8, 0.005, 0.5, 0);
+    B(a, 'metal', 0, 1.35, -0.28, 0.9, 0.5, 0.04, 0.008); B(a, 'screen', 0, 1.35, -0.255, 0.8, 0.4, 0.004, 0);
+    if (q.detail) for (let i = 0; i < 24; i++) B(a, i % 5 === 0 ? 'accent' : i % 2 ? 'led' : 'dark_metal', -0.35 + (i % 8) * 0.1, 0.9 + Math.floor(i / 8) * 0.0, 0.2 + Math.floor(i / 8) * 0.07, 0.04, 0.012, 0.04, 0.003);
+    a.collision = { size: [0.9, 1.6, 0.6], center: [0, 0.8, 0] };
+  },
+  conveyor: (a, q) => {
+    B(a, 'rubber', 0, 0.78, 0, 4, 0.04, 0.8, 0.005); for (const z of [-0.43, 0.43]) B(a, 'dark_metal', 0, 0.72, z, 4.05, 0.16, 0.05, 0.006);
+    for (let i = 0; i < (q.detail ? 24 : 8); i++) cyl(a, 'metal', X0.at(-1.9 + i * (3.8 / (q.detail ? 23 : 7)), 0.74, 0).rx(PI / 2), 0.04, 0.78, 10, 0);
+    for (const x of [-1.8, 0, 1.8]) for (const z of [-0.38, 0.38]) B(a, 'graphite', x, 0.35, z, 0.06, 0.7, 0.06, 0.005);
+    B(a, 'machinery', 2.1, 0.45, 0, 0.3, 0.7, 0.9, 0.01); if (q.detail) { B(a, 'dark_metal', 0, 1.3, 0, 0.1, 0.1, 1.0, 0.005); for (const z of [-0.5, 0.5]) B(a, 'dark_metal', 0, 1.05, z, 0.1, 0.55, 0.06, 0.005); B(a, 'led', 0, 1.24, 0, 0.04, 0.02, 0.5, 0); }
+    a.collision = { size: [4.4, 0.8, 0.9], center: [0, 0.4, 0] };
+  },
+  ladder: (a, q) => {
+    for (const z of [-0.22, 0.22]) B(a, 'metal', 0, 1.6, z, 0.05, 3.2, 0.05, 0.004);
+    for (let i = 0; i < 11; i++) cyl(a, 'metal', X0.at(0, 0.3 + i * 0.28, 0).rx(PI / 2), 0.018, 0.44, 8, 0);
+    if (q.detail) for (const y of [1.6, 2.4]) { tube(a, 'dark_metal', X0.at(0.3, y, 0).rz(PI / 2).at(0, 0, 0), 0.5, 0.47, 0.03, 16); }
+    for (const y of [0.4, 2.8]) B(a, 'dark_metal', -0.06, y, 0, 0.1, 0.06, 0.5, 0.004);
+    a.collision = { size: [0.5, 3.2, 0.5], center: [0, 1.6, 0] };
+  },
+  lamp_arm: (a, q) => {
+    cyl(a, 'dark_metal', X0.at(0, 0.02, 0), 0.12, 0.04, q.seg); cyl(a, 'metal', X0.at(0, 0.3, 0), 0.012, 0.56, 8, 0);
+    box(a, 'metal', X0.at(0.2, 0.7, 0).rz(-0.9), 0.02, 0.5, 0.02, 0.003); box(a, 'metal', X0.at(0.55, 0.85, 0).rz(0.8), 0.02, 0.45, 0.02, 0.003);
+    lathe(a, 'graphite', X0.at(0.75, 0.78, 0).rz(PI), [[0.02, 0], [0.04, 0.02], [0.1, 0.12], [0.11, 0.14]], q.seg, false); cyl(a, 'light_panel', X0.at(0.75, 0.665, 0), 0.085, 0.01, q.seg, 0);
+    a.collision = { size: [0.3, 1.0, 0.3], center: [0.2, 0.5, 0] };
+  },
+  launch_pad: (a, q) => {
+    lathe(a, 'graphite', X0, [[0, 0], [1.6, 0], [1.6, 0.12], [1.5, 0.16], [0, 0.16]], q.seg * 2); tube(a, 'accent', X0.at(0, 0.165, 0), 1.35, 1.28, 0.01, q.seg * 2);
+    if (q.detail) { for (let i = 0; i < 3; i++) box(a, 'led', X0.at(0, 0.17, 0).ry(i * 2.094).at(0, 0, 0.85), 0.5, 0.008, 0.08, 0.001); for (let i = 0; i < 4; i++) { const t = i * PI / 2 + PI / 4; cyl(a, 'dark_metal', X0.at(Math.cos(t) * 1.75, 0.3, Math.sin(t) * 1.75), 0.06, 0.6, 12, 0.005); B(a, 'led', Math.cos(t) * 1.75, 0.62, Math.sin(t) * 1.75, 0.08, 0.04, 0.08, 0.005); } }
+    a.collision = { size: [3.2, 0.16, 3.2], center: [0, 0.08, 0] };
+  },
+  mirror_wall: (a, q) => {
+    B(a, 'mirror', 0, 1.5, 0, 3.6, 2.8, 0.02, 0); B(a, 'graphite', 0, 1.5, -0.03, 3.8, 3.0, 0.04, 0.008); for (const x of [-1.8, 1.8]) B(a, 'metal', x, 1.5, 0.02, 0.06, 3.0, 0.07, 0.006); for (const y of [0.0, 3.0]) B(a, 'metal', 0, y, 0.02, 3.66, 0.06, 0.07, 0.006);
+    if (q.detail) B(a, 'light_panel', 0, 3.02, 0.08, 3.4, 0.03, 0.04, 0.004); a.collision = { size: [3.8, 3.0, 0.1], center: [0, 1.5, 0] };
+  },
+  neural_rig: (a, q) => {
+    B(a, 'graphite', 0, 0.3, 0, 0.9, 0.6, 2.0, 0.03); box(a, 'panel', X0.at(0, 0.7, 0.55).rx(-0.5), 0.8, 0.14, 0.9, 0.05); box(a, 'panel', X0.at(0, 0.62, -0.5), 0.8, 0.1, 0.9, 0.03);
+    tube(a, 'metal', X0.at(0, 1.5, -0.7).rx(PI / 2), 0.7, 0.62, 0.12, q.seg * 2); for (const x of [-0.66, 0.66]) B(a, 'dark_metal', x, 0.8, -0.7, 0.06, 1.6, 0.06, 0.005); tube(a, 'accent', X0.at(0, 1.5, -0.64).rx(PI / 2), 0.62, 0.6, 0.012, q.seg * 2);
+    for (const x of [-1.1, 1.1]) { B(a, 'graphite', x, 1.15, -0.2, 0.5, 0.35, 0.05, 0.01); B(a, 'screen', x, 1.15, -0.17, 0.44, 0.29, 0.004, 0); B(a, 'dark_metal', x, 0.5, -0.2, 0.05, 1.0, 0.05, 0.005); }
+    if (q.detail) for (let i = 0; i < 5; i++) cyl(a, 'led', X0.at(-0.2 + i * 0.1, 1.2, -0.95), 0.012, 0.03, 8, 0);
+    a.collision = { size: [2.6, 2.0, 2.0], center: [0, 1.0, 0] };
+  },
+  overview_table: (a, q) => {
+    B(a, 'graphite', 0, 0.8, 0, 3.0, 0.1, 2.0, 0.015); for (const x of [-1.3, 1.3]) for (const z of [-0.8, 0.8]) B(a, 'dark_metal', x, 0.4, z, 0.1, 0.8, 0.1, 0.006); B(a, 'screen', 0, 0.855, 0, 2.8, 0.008, 1.8, 0);
+    for (let l = 0; l < 5; l++) { B(a, 'hologram', 0, 1.0 + l * 0.12, 0, 2.2 - l * 0.1, 0.02, 1.4 - l * 0.05, 0); if (q.detail) for (let k = 0; k < 4; k++) B(a, 'led', -0.7 + k * 0.5, 1.03 + l * 0.12, (k % 2 ? 0.2 : -0.2), 0.2, 0.03, 0.15, 0); }
+    a.collision = { size: [3.0, 0.9, 2.0], center: [0, 0.45, 0] };
+  },
+  press: (a, q) => {
+    B(a, 'graphite', 0, 0.2, 0, 1.6, 0.4, 1.2, 0.02); for (const x of [-0.65, 0.65]) cyl(a, 'metal', X0.at(x, 1.1, 0), 0.07, 1.6, 12, 0.005); B(a, 'machinery', 0, 2.0, 0, 1.8, 0.35, 1.2, 0.02); cyl(a, 'dark_metal', X0.at(0, 1.5, 0), 0.14, 0.7, q.seg, 0.01); cyl(a, 'metal', X0.at(0, 1.05, 0), 0.07, 0.5, 12, 0.005); B(a, 'dark_metal', 0, 0.85, 0, 0.9, 0.14, 0.8, 0.01); B(a, 'dark_metal', 0, 0.48, 0, 0.9, 0.12, 0.8, 0.01);
+    if (q.detail) { B(a, 'led', 0.7, 0.25, 0.605, 0.1, 0.05, 0.01, 0.002); B(a, 'machinery', 1.1, 0.6, 0, 0.4, 0.5, 0.5, 0.01); cyl(a, 'metal', X0.at(0.9, 1.2, 0), 0.03, 1.2, 8, 0); }
+    a.collision = { size: [2.0, 2.2, 1.2], center: [0.1, 1.1, 0] };
+  },
+  pump: (a, q) => {
+    B(a, 'graphite', 0, 0.06, 0, 1.4, 0.12, 0.7, 0.01); cyl(a, 'machinery', X0.at(-0.35, 0.42, 0).rz(PI / 2), 0.27, 0.7, q.seg, 0.02); lathe(a, 'dark_metal', X0.at(0.4, 0.42, 0).rz(-PI / 2), [[0, 0], [0.3, 0], [0.34, 0.1], [0.34, 0.2], [0.26, 0.28], [0.12, 0.3], [0, 0.3]], q.seg);
+    cyl(a, 'metal', X0.at(0.4, 0.9, 0), 0.1, 0.9, q.seg, 0.01); cyl(a, 'metal', X0.at(0.75, 0.42, 0).rz(PI / 2), 0.09, 0.4, q.seg, 0.01); if (q.detail) { tube(a, 'dark_metal', X0.at(0.4, 0.5, 0), 0.14, 0.1, 0.05, 16); cyl(a, 'accent', X0.at(-0.35, 0.72, 0), 0.04, 0.05, 12, 0); }
+    a.collision = { size: [1.5, 1.4, 0.7], center: [0.2, 0.5, 0] };
+  },
+  record_pedestal: (a, q) => {
+    lathe(a, 'graphite', X0, [[0, 0], [0.4, 0], [0.4, 0.06], [0.22, 0.14], [0.2, 1.0], [0.3, 1.06], [0.3, 1.1], [0, 1.1]], q.seg); tube(a, 'accent', X0.at(0, 1.105, 0), 0.26, 0.24, 0.01, q.seg);
+    box(a, 'hologram', X0.at(0, 1.5, 0).ry(0.6).rx(0.4), 0.3, 0.3, 0.3, 0.01); if (q.detail) box(a, 'led', X0.at(0, 1.5, 0).ry(0.6).rx(0.4), 0.12, 0.12, 0.12, 0.01);
+    a.collision = { size: [0.8, 1.1, 0.8], center: [0, 0.55, 0] };
+  },
+  repair_cradle: (a, q) => {
+    B(a, 'graphite', 0, 0.12, 0, 1.4, 0.24, 1.2, 0.02); box(a, 'panel', X0.at(0, 0.45, 0.1).rx(-0.35), 0.8, 0.1, 0.9, 0.03); box(a, 'dark_metal', X0.at(0, 0.8, -0.35).rx(-0.2), 0.8, 0.6, 0.06, 0.02);
+    for (const x of [-0.55, 0.55]) { B(a, 'machinery', x, 0.9, -0.1, 0.1, 0.9, 0.12, 0.01); box(a, 'metal', X0.at(x * 0.85, 1.45, -0.1).rz(x < 0 ? -0.5 : 0.5), 0.07, 0.6, 0.07, 0.005); B(a, 'led', x * 0.6, 1.62, -0.1, 0.1, 0.04, 0.08, 0.004); }
+    B(a, 'light_panel', 0, 2.1, -0.1, 1.3, 0.04, 0.14, 0.005); B(a, 'dark_metal', 0, 1.65, -0.1, 0.05, 0.9, 0.05, 0.004); if (q.detail) B(a, 'accent', 0, 0.25, 0.6, 1.2, 0.01, 0.02, 0);
+    a.collision = { size: [1.6, 2.1, 1.2], center: [0, 1.0, 0] };
+  },
+  sealed_door: (a, q) => {
+    B(a, 'graphite', -1.55, 1.6, 0, 0.5, 3.2, 0.5, 0.02); B(a, 'graphite', 1.55, 1.6, 0, 0.5, 3.2, 0.5, 0.02); B(a, 'graphite', 0, 3.35, 0, 3.6, 0.5, 0.5, 0.02);
+    cyl(a, 'dark_metal', X0.at(0, 1.5, 0).rx(PI / 2), 1.3, 0.22, q.seg * 2, 0.03); tube(a, 'metal', X0.at(0, 1.5, 0.12).rx(PI / 2), 1.3, 1.1, 0.04, q.seg * 2); tube(a, 'accent', X0.at(0, 1.5, 0.15).rx(PI / 2), 0.7, 0.65, 0.012, q.seg * 2);
+    if (q.detail) for (let i = 0; i < 12; i++) { const t = (i / 12) * PI * 2; cyl(a, 'metal', X0.at(Math.cos(t) * 1.2, 1.5 + Math.sin(t) * 1.2, 0.15).rx(PI / 2), 0.04, 0.06, 10, 0.004); }
+    B(a, 'screen', 1.3, 1.5, 0.3, 0.22, 0.3, 0.02, 0.004); a.collision = { size: [3.6, 3.6, 0.5], center: [0, 1.8, 0] };
+  },
+  smelter: (a, q) => {
+    B(a, 'machinery', 0, 0.9, 0, 1.6, 1.8, 1.4, 0.04); B(a, 'graphite', 0, 0.1, 0, 1.7, 0.2, 1.5, 0.02); B(a, 'ember', 0, 0.8, 0.705, 0.7, 0.35, 0.02, 0.01); B(a, 'dark_metal', 0, 0.8, 0.72, 0.9, 0.55, 0.02, 0.01);
+    cyl(a, 'dark_metal', X0.at(0.4, 2.5, -0.3), 0.18, 1.6, q.seg, 0.01); cyl(a, 'metal', X0.at(0.4, 3.3, -0.3), 0.22, 0.06, q.seg, 0.005); lathe(a, 'dark_metal', X0.at(-0.4, 1.8, 0), [[0.3, 0], [0.5, 0.5], [0.5, 0.6], [0.3, 0.1]], q.seg, false);
+    if (q.detail) { for (let i = 0; i < 6; i++) B(a, 'dark_metal', -0.7 + i * 0.28, 1.5, 0.71, 0.18, 0.02, 0.01, 0); B(a, 'led', -0.6, 1.62, 0.71, 0.06, 0.06, 0.01, 0.004); }
+    a.collision = { size: [1.7, 3.4, 1.5], center: [0, 1.7, 0] };
+  },
+  storage_shelf: (a, q) => {
+    for (const x of [-1.0, 1.0]) for (const z of [-0.28, 0.28]) B(a, 'dark_metal', x, 1.1, z, 0.05, 2.2, 0.05, 0.004);
+    for (let i = 0; i < 4; i++) { B(a, 'metal', 0, 0.2 + i * 0.6, 0, 2.05, 0.03, 0.62, 0.005); if (q.detail || i < 2) { B(a, i % 2 ? 'graphite' : 'machinery', -0.55, 0.38 + i * 0.6, 0, 0.55, 0.3, 0.45, 0.015); B(a, 'panel', 0.35, 0.34 + i * 0.6, 0, 0.7, 0.22, 0.4, 0.015); } }
+    a.collision = { size: [2.1, 2.2, 0.6], center: [0, 1.1, 0] };
+  },
+  transit_gate: (a, q) => {
+    const seg = q.seg * 2; lathe(a, 'graphite', X0, [[0, 0], [2.6, 0], [2.6, 0.2], [2.3, 0.28], [0, 0.28]], seg); tube(a, 'metal', X0.at(0, 2.3, 0).rx(PI / 2), 2.0, 1.75, 0.35, seg); tube(a, 'accent', X0.at(0, 2.3, 0).rx(PI / 2), 1.75, 1.7, 0.2, seg);
+    lathe(a, 'hologram', X0.at(0, 2.3, 0).rx(PI / 2), [[0, 0], [1.7, 0]], seg, false); for (const x of [-2.2, 2.2]) B(a, 'dark_metal', x, 0.9, 0, 0.5, 1.4, 0.6, 0.03);
+    if (q.detail) for (let i = 0; i < 16; i++) { const t = (i / 16) * PI * 2; B(a, 'led', Math.cos(t) * 1.88, 2.3 + Math.sin(t) * 1.88, 0.18, 0.07, 0.07, 0.02, 0.005); }
+    a.collision = { size: [5.2, 4.4, 1.0], center: [0, 2.2, 0] };
+  },
+  vehicle_bay: (a, q) => {
+    B(a, 'floor', 0, 0.01, 0, 4.2, 0.02, 2.6, 0.004); for (const z of [-1.25, 1.25]) B(a, 'led', 0, 0.025, z, 4.0, 0.006, 0.05, 0.001); B(a, 'accent', 0, 0.025, 0, 0.06, 0.006, 2.4, 0.001);
+    B(a, 'panel', 0, 0.55, 0, 2.8, 0.45, 1.3, 0.1); B(a, 'machinery', 0, 0.95, -0.05, 1.4, 0.4, 1.1, 0.12); B(a, 'glass', 0.2, 1.0, 0, 0.9, 0.3, 1.05, 0.04);
+    for (const x of [-0.9, 0.9]) for (const z of [-0.7, 0.7]) cyl(a, 'rubber', X0.at(x, 0.3, z).rx(PI / 2), 0.3, 0.22, q.seg, 0.02); if (q.detail) { for (const x of [-0.9, 0.9]) for (const z of [-0.7, 0.7]) cyl(a, 'metal', X0.at(x, 0.3, z * 1.1).rx(PI / 2), 0.15, 0.04, q.seg, 0.004); B(a, 'led', 1.41, 0.6, 0.4, 0.02, 0.06, 0.2, 0.003); }
+    for (const x of [-1.9, 1.9]) B(a, 'dark_metal', x, 0.9, 1.2, 0.1, 1.8, 0.1, 0.006);
+    a.collision = { size: [4.2, 1.4, 2.6], center: [0, 0.7, 0] };
+  },
+  wall_display: (a, q) => {
+    B(a, 'graphite', 0, 1.7, 0, 3.2, 1.9, 0.12, 0.02); B(a, 'screen', 0, 1.7, 0.064, 3.0, 1.7, 0.006, 0); if (q.detail) { B(a, 'accent', -0.9, 2.2, 0.07, 1.0, 0.02, 0.004, 0); B(a, 'led', 0.5, 1.3, 0.07, 1.4, 0.02, 0.004, 0); for (let i = 0; i < 4; i++) B(a, 'hologram', -1.0 + i * 0.45, 1.5, 0.07, 0.3, 0.4 + (i % 2) * 0.3, 0.004, 0); }
+    B(a, 'dark_metal', 0, 0.55, -0.05, 0.3, 1.1, 0.08, 0.006); a.collision = { size: [3.2, 2.7, 0.12], center: [0, 1.35, 0] };
+  },
+  water_channel: (a, q) => {
+    B(a, 'panel', 0, 0.2, 0.55, 4, 0.4, 0.2, 0.012); B(a, 'panel', 0, 0.2, -0.55, 4, 0.4, 0.2, 0.012); B(a, 'graphite', 0, 0.03, 0, 4, 0.06, 0.9, 0.006); B(a, 'water', 0, 0.28, 0, 3.96, 0.01, 0.9, 0);
+    if (q.detail) { for (let i = 0; i < 10; i++) B(a, 'metal', -1.8 + i * 0.4, 0.43, 0, 0.06, 0.03, 1.3, 0.004); for (let i = 0; i < 6; i++) cyl(a, 'soil', X0.at(-1.5 + i * 0.6, 0.09, 0.2 * ((i % 2) * 2 - 1)), 0.08, 0.06, 8, 0); }
+    a.collision = { size: [4, 0.45, 1.3], center: [0, 0.22, 0] };
   },
 };
 export const kitNames = Object.keys(kit);

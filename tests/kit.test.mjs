@@ -35,5 +35,5 @@ test('textures are shared PBR maps (albedo, normal, occlusion-roughness-metal) o
 test('props referenced by the facility layout: report which kit pieces exist (others are still unmodelled)', () => {
   const need = new Set(rooms.flatMap(r => r.props.map(p => p.kit))); const have = new Set(kitNames);
   const missing = [...need].filter(k => !have.has(k)).sort(); console.log(`modelled ${need.size - missing.length}/${need.size}; missing: ${missing.join(', ')}`);
-  assert.ok(need.size - missing.length >= 18);
+  assert.deepEqual(missing, [], 'every prop kit referenced by the layout has a model');
 });
